@@ -1,63 +1,68 @@
-// The mystery track: a compact disc that turns while the song plays. The spikes
-// jump with the music and keep one neutral colour, so they give nothing away.
-// The white rim runs down with the clock.
-import { INK, LEMON } from './palette.js';
-import { density, disc } from './print.js';
+// The star of the show: a big compact disc, tilted towards you. It turns while a
+// song plays, swells on the beat, and its white rim runs down with the clock.
+// There is one disc; it moves from screen to screen.
 
-const TAU = Math.PI * 2, SPIKES = 32;
+import { h } from './dom.js';
+import { STAR, disc } from './print.js';
+
+const svg = (cls, box, inner) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', cls); s.setAttribute('viewBox', box); s.innerHTML = inner; return s; };
+const glint = (cls) => { const s = svg(`glint ${cls}`, '-50 -50 100 100', `<path d="${STAR}"/>`); s.setAttribute('preserveAspectRatio', 'none'); return s; };
 
 export class Disc {
-  constructor(canvas) {
-    this.c = canvas; this.g = canvas.getContext('2d');
-    this.turn = 0; this.speed = 0; this.beat = 0; this.phase = 0;
+  constructor() {
+    this.face = h('canvas', { class: 'face' });
+    this.rim = svg('rim', '-50 -50 100 100', '<circle r="51.800" pathLength="100" transform="rotate(-90)"/>');
+    this.arc = this.rim.firstChild;
+    this.el = h('div', { class: 'cd', 'aria-hidden': 'true' }, h('i', { class: 'edge' }), h('div', { class: 'tilt' }, this.face, h('i', { class: 'shine' }), this.rim), glint('one'), glint('two'));
+    this.turn = 0; this.speed = 0; this.beat = 0; this.spin = 0;
     this.calm = matchMedia('(prefers-reduced-motion: reduce)');
-    this.push = new Float32Array(SPIKES);
+    this.rest();
   }
 
-  draw(dt, levels, left, busy, spinning) {
-    const c = this.c, g = this.g, size = c.clientWidth, d = density();
-    if (!size) return;
-    if (c.width !== Math.round(size * d)) { c.width = c.height = Math.round(size * d); this.cd = disc(size * 0.64 * d); }
-    this.phase += dt;
+  /** Out of a game: turning slowly, with no clock. */
+  rest() { Object.assign(this, { left: null, busy: false, playing: false, idle: 0.1 }); }
+
+  /** Paint it once, at a size that suits the screen. */
+  paint() {
+    if (this.art) return;
+    this.art = disc(innerWidth < 720 ? 720 : 1200);
+    this.#fit();
+    this.el.classList.add('ready');
+  }
+
+  /** Redraw the face at the size it is shown, or the fine grain would flicker as it turns. */
+  #fit() {
+    const want = Math.min(this.art.width, Math.round(this.el.clientWidth * Math.min(2, devicePixelRatio || 1)));
+    if (!want || Math.abs(this.face.width - want) < 8) return;
+    this.face.width = this.face.height = want;
+    const g = this.face.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(this.art, 0, 0, want, want);
+  }
+
+  /** A loose copy, for behind an album cover. */
+  copy(size) {
+    this.paint();
+    const c = h('canvas', { 'aria-hidden': 'true' }), g = c.getContext('2d');
+    c.width = c.height = size; g.imageSmoothingQuality = 'high';
+    g.drawImage(this.art, 0, 0, size, size);
+    return c;
+  }
+
+  draw(dt, levels) {
+    if (!this.el.isConnected || !this.art) return;
+    this.#fit();
     const still = this.calm.matches, bass = still ? 0 : levels[0];
-    this.speed += ((spinning ? 0.75 + bass * 1.1 : 0) - this.speed) * Math.min(1, dt * 3);
-    if (!still) this.turn += dt * this.speed;
+    this.speed += ((this.playing ? 0.55 + bass * 0.9 : this.idle) - this.speed) * Math.min(1, dt * 3);
+    if (!still) this.turn = (this.turn + dt * this.speed) % (Math.PI * 200);
     this.beat += (bass - this.beat) * Math.min(1, dt * 14);
+    this.face.style.transform = `rotate(${this.turn.toFixed(4)}rad)`;
+    this.el.style.setProperty('--beat', this.beat.toFixed(3));
 
-    g.setTransform(d, 0, 0, d, 0, 0);
-    g.clearRect(0, 0, size, size);
-    g.translate(size / 2, size / 2);
-    const R = size * 0.32 * (1 + this.beat * 0.045), rim = size * 0.026;
-
-    const base = R + rim * 1.1, slice = TAU / SPIKES;
-    g.save(); g.rotate(-this.turn * 0.35); g.fillStyle = '#b9a4ff';
-    for (let i = 0; i < SPIKES; i++) {
-      const to = still ? 0.3 : 0.12 + levels[(i * 3) % 8] * 0.95;
-      this.push[i] += (to - this.push[i]) * Math.min(1, dt * 16);
-      const tip = base + size * 0.105 * Math.min(1, this.push[i]), a = i * slice;
-      g.beginPath();
-      g.moveTo(Math.cos(a - slice * 0.5) * base * 0.94, Math.sin(a - slice * 0.5) * base * 0.94);
-      g.lineTo(Math.cos(a) * tip, Math.sin(a) * tip);
-      g.lineTo(Math.cos(a + slice * 0.5) * base * 0.94, Math.sin(a + slice * 0.5) * base * 0.94);
-      g.closePath(); g.fill();
-    }
-    g.restore();
-
-    const arc = (from, to, w, style) => { g.beginPath(); g.arc(0, 0, R + rim * 0.5, from - TAU / 4, to - TAU / 4); g.lineWidth = w; g.strokeStyle = style; g.stroke(); };
-    g.beginPath(); g.arc(0, 0, R + rim * 1.5, 0, TAU); g.fillStyle = INK; g.fill();
-    if (busy) { const s = this.phase * 4; arc(s, s + 1.4, rim, '#ffffff'); } else if (left > 0.002) arc(0, TAU * left, rim, left < 0.2 ? LEMON : '#ffffff');
-
-    g.save(); g.rotate(this.turn - 0.5);
-    g.drawImage(this.cd, -R, -R, R * 2, R * 2);
-    g.restore();
-    // a glint that stays put while the disc turns under it
-    g.save(); g.beginPath(); g.arc(0, 0, R, 0, TAU); g.arc(0, 0, R * 0.28, 0, TAU, true); g.clip();
-    g.globalAlpha = 0.3; g.fillStyle = '#ffffff';
-    for (const [a, w] of [[-2.2, 0.16], [-1.94, 0.06], [0.94, 0.16], [1.2, 0.06]]) { g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R, a, a + w); g.closePath(); g.fill(); }
-    g.restore();
-    // and a sparkle on the rim that flares on the beat
-    const flare = size * (0.07 + this.beat * 0.07), x = -R * 0.62, y = -R * 0.72;
-    g.save(); g.translate(x, y); g.scale(flare / 50, flare / 50); g.fillStyle = '#ffffff'; g.fill(SPARKLE); g.restore();
+    const state = this.busy ? 'busy' : this.left == null ? '' : 'clock';
+    if (this.rim.dataset.state !== state) this.rim.dataset.state = state;
+    if (state === 'clock') this.arc.setAttribute('stroke-dasharray', `${(this.left * 100).toFixed(2)} 100`);
+    if (state === 'busy') { this.spin += dt * 220; this.arc.setAttribute('stroke-dasharray', '22 100'); }
+    this.arc.setAttribute('transform', `rotate(${(state === 'busy' ? this.spin % 360 : 0) - 90})`);
   }
 }
-const SPARKLE = new Path2D('M0 -50C2.500 -8 8 -2.500 50 0C8 2.500 2.500 8 0 50C-2.500 8 -8 2.500 -50 0C-8 -2.500 -2.500 -8 0 -50Z');

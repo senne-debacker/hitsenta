@@ -60,11 +60,10 @@ node tools/check-years.mjs
 | `js/session.js` | Runs one game: clocks, robots, and who may see what. |
 | `js/net.js` | Online rooms and matchmaking over WebRTC, introduced by the free [PeerJS](https://peerjs.com) broker. |
 | `js/audio.js` | Plays previews and measures them for the visuals. |
-| `js/print.js` | Draws all the artwork in code: records, speakers, notes, the mode pictures. No image files. |
-| `js/scene.js` | The WebGL backdrop: the sunset and the dark stage. |
-| `js/disc.js` | The spinning CD, its spikes and the clock around it. |
-| `js/props.js` | The two speakers that bump to the bass. |
-| `js/line.js` | The ribbon of records. |
+| `js/print.js` | Draws the artwork in code: the disc, and ink for the big year. No image files. |
+| `js/scene.js` | The WebGL room: a grid that bends from wall to floor, lit by the disc and rippling to the bass. |
+| `js/disc.js` | The big tilted CD, and the rim that runs down with the clock. |
+| `js/line.js` | The timeline. |
 | `js/palette.js` | One colour per decade. |
 | `js/camera.js` | Photos for cover shoots. |
 

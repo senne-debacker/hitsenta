@@ -3,10 +3,8 @@ import { Deck } from './audio.js';
 import { Scene } from './scene.js';
 import { Line } from './line.js';
 import { Disc } from './disc.js';
-import { bounce, crowd } from './props.js';
-import { EMBLEMS, STAR, eraRecord, picture, stock, yearInk } from './print.js';
+import { STAR, yearInk } from './print.js';
 import { Camera } from './camera.js';
-import { wordmark } from './wordmark.js';
 import { CONFETTI, ERAS, INKS } from './palette.js';
 import { AUTO_COST, DIM_COST, FUSES, MAX_PLAYERS, SHOOT_SECONDS, TEAMS, VOTE_SECONDS, cleanName, decadeOf } from './engine.js';
 import { LocalSession } from './session.js';
@@ -15,6 +13,7 @@ import { HostSession, betterRoom, cleanCode, joinByCode, quickMatch } from './ne
 const root = document.getElementById('app');
 const deck = new Deck();
 const scene = new Scene(document.getElementById('scene'));
+const cd = new Disc();
 const sparksCanvas = document.getElementById('sparks');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const MARKS = ['vinyl', 'cassette', 'radio', 'jukebox'];   // one per team; colour already means decade
@@ -49,6 +48,7 @@ const ERRORS = {
 function show(name, node, look, horizon) {
   screen?.close?.();
   screen = { name };
+  cd.rest();
   document.body.dataset.screen = name;
   root.replaceChildren(node);
   scrollTo(0, 0);
@@ -97,37 +97,27 @@ function home(message) {
   code.addEventListener('input', () => { code.value = cleanCode(code.value); });
   const join = go(() => { if (code.value.length < 4) badCode('A room code has four characters.'); else joinRoom(code.value); });
 
-  const small = innerWidth < 720;
-  const mode = (art, title, text, act) => h('button', { class: `mode ${art}`, type: 'button', onclick: go(act) },
-    picture(small ? 76 : 132, EMBLEMS[art], 124, 92), h('span', { class: 'words' }, h('b', {}, title), h('span', {}, text)), icon('next'));
-  const main = h('main', { class: 'home' },
+  const row = (title, text, act) => h('button', { class: 'pick', type: 'button', onclick: go(act) }, h('b', {}, title), h('span', {}, text), icon('next'));
+  const friends = () => hostRoom();
+  show('home', h('main', { class: 'home' },
+    h('div', { class: 'hero' }, cd.el),
     h('header', { class: 'corner' }, h('button', { class: 'btn slim', type: 'button', onclick: help }, icon('help'), 'How to play'), soundControl()),
-    h('h1', {}, wordmark(['HITSENTA'], Math.min(820, innerWidth * 0.88))),
-    h('div', { class: 'sky' }),
-    h('div', { class: 'launch' },
+    h('div', { class: 'desk' },
+      h('div', {}, h('h1', {}, 'HITSENTA'), h('p', { class: 'tag' }, 'Hear a song. Find its place in time.')),
       message && h('p', { class: 'note', role: 'alert' }, message),
-      h('div', { class: 'lead' }, h('p', { class: 'tag' }, 'Hear a song. Find its place in time.'),
-        h('div', { class: 'field who' }, h('label', { for: 'name' }, 'Your name'), name, nameError)),
-      invited && h('form', { class: 'invite', onsubmit: go(() => joinRoom(invited)) },
-        h('p', {}, 'You’re invited to room ', h('b', {}, invited)),
-        h('button', { class: 'btn hot', type: 'submit' }, 'Join the room')),
-      h('div', { class: 'modes' },
-        mode('quick', 'Quick match', 'Play whoever’s online', online),
-        mode('friends', 'Play with friends', 'Make a room, send the link', () => hostRoom()),
-        mode('teams', 'Team mode', 'Share a line, beat the others', () => hostRoom({ teams: 2 })),
-        mode('party', 'Party mode', 'Floor-fillers and photo rounds', () => hostRoom({ party: true, goal: 10, seconds: 45 }))),
-      h('div', { class: 'more' },
-        h('div', { class: 'alone' },
-          h('button', { class: 'btn', type: 'button', onclick: go(solo) }, icon('solo'), 'Solo run', store.best ? h('small', {}, `Best ${store.best}`) : null),
-          h('button', { class: 'btn', type: 'button', onclick: go(passSetup) }, icon('phone'), 'Share one device')),
-        !invited && h('form', { class: 'field', onsubmit: join, novalidate: true }, h('label', { for: 'code' }, 'Room code'),
-          h('div', { class: 'joined' }, code, h('button', { class: 'btn', type: 'submit' }, 'Join room')), codeError))));
-  show('home', main, 'dream', 0.55);
-  // The horizon sits where the controls begin, and stays there while you scroll.
-  const launch = main.querySelector('.launch');
-  screen.settle = () => scene.pin(Math.max(0.2, 1 - launch.getBoundingClientRect().top / innerHeight));
-  screen.settle();
-  document.fonts?.ready.then(() => { if (main.isConnected) screen.settle(); });
+      h('div', { class: 'field' }, h('label', { for: 'name' }, 'Your name'), name, nameError),
+      invited
+        ? h('button', { class: 'btn hot big', type: 'button', onclick: go(() => joinRoom(invited)) }, `Join room ${invited}`)
+        : h('button', { class: 'btn hot big', type: 'button', onclick: go(friends) }, 'Play with friends'),
+      h('div', { class: 'picks' },
+        invited && row('Play with friends', 'Make your own room', friends),
+        row('Quick match', 'Play whoever’s online', online),
+        row('Team mode', 'Share a line', () => hostRoom({ teams: 2 })),
+        row('Party mode', 'Dance songs, photo rounds', () => hostRoom({ party: true, goal: 10, seconds: 45 })),
+        row('Share one device', 'Pass it around', passSetup),
+        row('Solo run', store.best ? `Your best is ${store.best}` : 'Three misses and you’re out', solo)),
+      !invited && h('form', { class: 'field', onsubmit: join, novalidate: true }, h('label', { for: 'code' }, 'Got a room code?'),
+        h('div', { class: 'joined' }, code, h('button', { class: 'btn', type: 'submit' }, 'Join room')), codeError))), 'home', 0.6);
 }
 
 function help() {
@@ -136,7 +126,8 @@ function help() {
 }
 
 function busy(text) {
-  show('busy', h('main', { class: 'wait' }, h('div', { class: 'loader', 'aria-hidden': 'true' }, ERAS.map((_, i) => h('i', { style: { '--lp': `var(--lp${i})`, '--i': i } }))), h('p', { role: 'status' }, text), h('button', { class: 'btn', type: 'button', onclick: () => home() }, 'Cancel')), 'dream', 0.4);
+  show('busy', h('main', { class: 'wait' }, h('div', { class: 'hero' }, cd.el), h('p', { role: 'status' }, text), h('button', { class: 'btn', type: 'button', onclick: () => home() }, 'Cancel')), 'home', 0.6);
+  Object.assign(cd, { busy: true, idle: 0.6 });
 }
 
 async function connect(text, make) {
@@ -202,7 +193,7 @@ function passSetup() {
         if (settings.teams && new Set(rows.map((r) => r.team)).size < 2) { toast('Put someone on a second team first.'); return; }
         deck.unlock();
         local('turns', rows, settings);
-      } }, 'Start playing')))), 'stage', 0.3);
+      } }, 'Start playing')))), 'stage', 0.6);
 }
 
 const topbar = (...extra) => h('header', { class: 'bar' },
@@ -242,7 +233,7 @@ function lobby() {
   const actions = h('div', { class: 'lobby-go' });
   show('lobby', h('main', { class: 'lobby' }, topbar(),
     h('section', { class: 'lobby-a' }, title, people),
-    h('section', { class: 'lobby-b' }, panel, actions)), 'stage', 0.3);
+    h('section', { class: 'lobby-b' }, panel, actions)), 'stage', 0.6);
 
   const link = () => `${location.origin}${location.pathname}?room=${view.code}`;
   const share = async () => {
@@ -315,18 +306,15 @@ function game() {
     strip: h('ul', { class: 'strip' }),
     stage: h('section', { class: 'stage', 'aria-live': 'polite' }),
     ringBox: h('div', { class: 'ring' }),
-    canvas: h('canvas', { 'aria-hidden': 'true' }),
     play: h('button', { class: 'playbtn', type: 'button', onclick: () => deck.toggle() }),
     clock: h('p', { class: 'clock' }),
     trouble: h('div', { class: 'trouble' }),
     line: h('section', { class: 'line', 'aria-label': 'Your line' }),
     foot: h('footer', { class: 'controls' }),
   };
-  ui.ringBox.append(ui.canvas, ui.play);
-  const band = crowd('game');
-  show('game', h('main', { class: 'game' }, topbar(ui.round), ui.strip, ui.stage, ui.line, ui.foot), 'secret', innerWidth < 720 ? 0.7 : 0.5);
+  ui.ringBox.append(cd.el, ui.play);
+  show('game', h('main', { class: 'game' }, topbar(ui.round), ui.strip, ui.stage, ui.line, ui.foot), 'secret', innerWidth < 720 ? 0.5 : 0.6);
   const line = new Line(ui.line, choose);
-  const disc = new Disc(ui.canvas);
 
   const guess = h('input', { placeholder: 'Name the title or artist', maxlength: '80', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Name the title or artist', enterkeyhint: 'send' });
   const guessForm = h('form', { class: 'guess joined', onsubmit: (e) => { e.preventDefault(); if (guess.value.trim()) session.send({ t: 'guess', text: guess.value }); } },
@@ -429,7 +417,7 @@ function game() {
     if (view.phase === 'play') {
       guess.value = ''; heard.dataset.miss = '';
       ui.stage.className = 'stage listening';
-      ui.stage.replaceChildren(band, ui.ringBox, ui.clock, ui.trouble);
+      ui.stage.replaceChildren(ui.ringBox, ui.clock, ui.trouble);
       paintTrouble();
     } else { paintReveal(s); paintAfter(); }
     return undefined;
@@ -513,7 +501,7 @@ function game() {
 
   const tint = (era) => {
     const set = (k, v) => ui.stage.style.setProperty(k, v);
-    set('--c', ERAS[era].hex); set('--c1', INKS[era][0]); set('--c2', INKS[era][1]); set('--ink-year', `url(${yearInk(era)})`);
+    set('--c', ERAS[era].hex); set('--ink-year', `url(${yearInk(era)})`);
   };
 
   function paintReveal(s) {
@@ -526,7 +514,7 @@ function game() {
     tint(era);
     const year = h('p', { class: 'bigyear' }, s.y);
     ui.stage.replaceChildren(
-      h('div', { class: 'disc' }, eraRecord(era, 270, '#0b0418'), cover(s)), whole,
+      h('div', { class: 'disc' }, cd.copy(innerWidth < 720 ? 300 : 520), cover(s)), whole,
       h('div', { class: 'facts' }, year, h('h2', {}, s.t), h('p', { class: 'by' }, s.a), h('p', { class: 'verdict' }, icon(r?.ok ? 'check' : 'cross'), said), pour,
         h('div', { class: 'act' }, nextButton(), hearButton(), h('a', { class: 'btn ghost', href: s.url, target: '_blank', rel: 'noopener' }, 'Apple Music', icon('out')))));
     if (!calm.matches) {
@@ -680,7 +668,7 @@ function game() {
     const now = performance.now();
     const total = (view.phase === 'shoot' ? SHOOT_SECONDS : view.phase === 'vote' ? VOTE_SECONDS : view.settings.seconds) * 1000;
     const left = deadline ? Math.max(0, deadline - now) : null;
-    if (view.phase === 'play') { disc.draw(dt, levels, left == null ? 1 : left / total, deck.state === 'loading', deck.state === 'playing' || !listening()); bounce(band, levels); }
+    Object.assign(cd, { left: left == null ? null : left / total, busy: deck.state === 'loading', playing: deck.state === 'playing' || !listening(), idle: 0 });
     const text = left == null || !['play', 'shoot', 'vote'].includes(view.phase) ? '' : String(Math.ceil(left / 1000));
     if (ui.clock.textContent !== text) {
       ui.clock.textContent = text;
@@ -709,7 +697,7 @@ function over() {
   const crew = view.teams && view.winners.length === 1 ? list(star.members.map(nameOf)) : '';
   const box = h('section', { class: 'line', 'aria-label': `${star.name}’s line` });
   const host = isBoss();
-  show('over', h('main', { class: 'over' }, topbar(),
+  show('over', h('main', { class: 'over' }, h('div', { class: 'hero' }, cd.el), topbar(),
     h('section', { class: 'result' },
       h('h2', {}, solo ? `${lit} songs lit` : names.length > 1 ? `${list(names)} share the win` : `${names[0] ?? 'Nobody'} wins`),
       h('p', {}, solo ? (record ? 'That’s your longest line yet.' : `Your best is ${store.best}.`) : `${crew ? `${crew}: ` : ''}${star.line.length} songs, from ${byId.get(star.line[0])?.y} to ${byId.get(star.line.at(-1))?.y}.`),
@@ -717,7 +705,7 @@ function over() {
       h('div', { class: 'act' },
         host ? h('button', { class: 'btn hot', type: 'button', onclick: () => { deck.unlock(); session.send({ t: 'again' }); if (view.mode !== 'together') session.send({ t: 'start' }); } }, solo ? 'Run again' : 'Play again') : h('p', { class: 'soon' }, 'Waiting for the host to start another.'),
         h('button', { class: 'btn', type: 'button', onclick: () => home() }, 'Back to the start'))),
-    box), 'dream', innerWidth < 720 ? 0.42 : 0.4);
+    box), 'home', 0.6);
   const line = new Line(box, () => {});
   line.set({ songs: star.line.map((id) => byId.get(id)), ghost: null, pickable: false });
   screen.frame = (dt) => line.draw(dt);
@@ -768,13 +756,13 @@ function leave() {
 // ---------------------------------------------------------------- confetti
 
 const bits = [];
-const BIT = { star: new Path2D(STAR), dot: new Path2D('M-30 0a30 30 0 1 0 60 0a30 30 0 1 0 -60 0Z'), tri: new Path2D('M-34 28L0 -34L34 28Z') };
+const SPARKLE = new Path2D(STAR);
 function burst(el, n = 30, colours = CONFETTI) {
   if (!el || calm.matches) return;
   const r = el.getBoundingClientRect();
   for (let i = 0; i < n; i++) {
     const a = Math.random() * 6.283, v = 70 + Math.random() * 330;
-    bits.push({ x: r.left + r.width / 2, y: r.top + r.height / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 110, life: 0.7 + Math.random(), age: 0, c: colours[i % colours.length], shape: BIT[['star', 'dot', 'tri'][i % 3]], size: 0.07 + Math.random() * 0.2, turn: a, spin: (Math.random() - 0.5) * 12 });
+    bits.push({ x: r.left + r.width / 2, y: r.top + r.height / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 110, life: 0.7 + Math.random(), age: 0, c: colours[i % colours.length], size: 0.12 + Math.random() * 0.34, turn: a, spin: (Math.random() - 0.5) * 12 });
   }
 }
 function drawSparks(dt) {
@@ -794,32 +782,36 @@ function drawSparks(dt) {
     b.turn += b.spin * dt;
     const z = b.size * Math.min(1, (1 - b.age / b.life) * 2.5), q = Math.cos(b.turn) * z * d, w = Math.sin(b.turn) * z * d;
     g.setTransform(q, w, -w, q, b.x * d, b.y * d);
-    g.fillStyle = b.c; g.fill(b.shape);
+    g.fillStyle = b.c; g.fill(SPARKLE);
   }
 }
 
 // ---------------------------------------------------------------- go
+
+// Where the light comes from: the disc, or whatever took its place on this screen.
+function spot() {
+  const lamp = cd.el.isConnected ? cd.el : root.querySelector('.disc, .viewfinder, .wall, .winners, .result');
+  const r = lamp?.getBoundingClientRect();
+  return r?.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2, size: Math.min(r.width, r.height) } : null;
+}
 
 let then = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - then) / 1000);
   then = now;
   const levels = deck.measure();
-  scene.draw(dt, levels);
   if (screen?.frame && view) screen.frame(dt, levels);
+  cd.draw(dt, levels);
+  scene.draw(dt, levels, spot(), cd.turn);
   drawSparks(dt);
   requestAnimationFrame(frame);
 }
 
-addEventListener('scroll', () => { document.body.classList.toggle('scrolled', scrollY > 40); screen?.settle?.(); }, { passive: true });
-
-let wide = innerWidth >= 720;
-addEventListener('resize', () => { const w = innerWidth >= 720; if (w !== wide) { wide = w; if (screen?.name === 'home') home(); } else screen?.settle?.(); });
+addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 40), { passive: true });
 
 const dialog = document.getElementById('help');
 dialog.addEventListener('click', (e) => { if (e.target === dialog || e.target.closest('[data-close]')) dialog.close(); });
 
-stock();
 try {
   songs = await (await fetch('data/songs.json')).json();
   byId = new Map(songs.map((s) => [s.id, s]));
@@ -829,3 +821,4 @@ try {
   root.replaceChildren(h('main', { class: 'wait' }, h('p', {}, 'The song list didn’t load. Reload the page to try again.')));
 }
 requestAnimationFrame(frame);
+setTimeout(() => cd.paint(), 30);   // after the first screen is up

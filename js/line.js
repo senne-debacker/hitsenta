@@ -1,44 +1,21 @@
-// A player's line: a printed ribbon through every song they have placed, each
-// one a record in the colour of its decade. Runs left to right on wide screens, top to bottom on phones.
+// A player's line: one thin line with a dot for every song they have placed, in
+// the colour of its decade. Left to right on wide screens, top to bottom on phones.
 
 import { ERAS } from './palette.js';
 import { decadeOf } from './engine.js';
 
-const NS = 'http://www.w3.org/2000/svg';
-const svg = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
-/** Smooth curve through points. */
-export function curve(pts) {
-  let d = `M${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i - 1] ?? pts[i], b = pts[i], c = pts[i + 1], e = pts[i + 2] ?? c;
-    const k = 5.2;
-    d += `C${(b.x + (c.x - a.x) / k).toFixed(1)} ${(b.y + (c.y - a.y) / k).toFixed(1)} ${(c.x - (e.x - b.x) / k).toFixed(1)} ${(c.y - (e.y - b.y) / k).toFixed(1)} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`;
-  }
-  return d;
-}
-
-// Dark edge, then colour.
-const LAYERS = [['edge', 20], ['fill', 12]];
-
-let uid = 0;
+const AXIS = 40, MID = 84;   // where the line runs: from the left on phones, from the top otherwise
 
 export class Line {
   constructor(root, onPick) {
     this.root = root;
     this.onPick = onPick;
-    this.id = `lg${uid++}`;
     this.nodes = new Map();
     this.gaps = [];
     this.calm = matchMedia('(prefers-reduced-motion: reduce)');
     this.inner = el('div', 'line-inner');
-    this.svg = svg('svg', { 'aria-hidden': 'true' });
-    this.grad = svg('linearGradient', { id: this.id, gradientUnits: 'userSpaceOnUse' });
-    const defs = svg('defs'); defs.append(this.grad);
-    this.paths = LAYERS.map(([cls, w]) => svg('path', { class: cls, 'stroke-width': w, stroke: cls === 'edge' ? '#07040f' : `url(#${this.id})` }));
-    this.svg.append(defs, ...this.paths);
-    this.inner.append(this.svg);
     root.replaceChildren(this.inner);
     this.watch = new ResizeObserver(() => { if (this.data) { this.#layout(true); this.draw(0); } });
     this.watch.observe(root);
@@ -82,10 +59,9 @@ export class Line {
     const n = el('div', `node ${kind}`);
     n.append(el('i', 'bead'));
     const cap = el('div', 'cap');
-    if (kind === 'ghost') cap.append(el('b', 'year', '?'), el('span', 'what', 'This one goes here'));
+    if (kind === 'ghost') { n.firstChild.textContent = '?'; cap.append(el('span', 'what', 'This one goes here')); }
     else {
       n.style.setProperty('--c', ERAS[decadeOf(song.y)].hex);
-      n.style.setProperty('--lp', `var(--lp${decadeOf(song.y)})`);
       const what = el('span', 'what');
       what.append(el('strong', '', song.t), el('em', '', song.a));
       cap.append(el('b', 'year', song.y), what);
@@ -130,40 +106,21 @@ export class Line {
     if (tall) {
       const step = 92, top = 62;
       h = top * 2 + (n - 1) * step;
-      this.items.forEach((it, i) => { it.node.tx = 46 + (it.kind === 'ghost' ? 13 : Math.sin(i * 1.7 + 0.6) * 9); it.node.ty = top + i * step; });
+      this.items.forEach((it, i) => { it.node.tx = AXIS; it.node.ty = top + i * step; });
     } else {
       const step = Math.max(124, Math.min(208, (W - 190) / Math.max(1, n)));
-      h = 232;
+      h = 190;
       w = Math.max(W, (n - 1) * step + 230);
       const x0 = (w - (n - 1) * step) / 2;
-      this.items.forEach((it, i) => { it.node.tx = x0 + i * step; it.node.ty = 112 + (it.kind === 'ghost' ? -20 : Math.sin(i * 1.35 + 0.4) * 15); });
+      this.items.forEach((it, i) => { it.node.tx = x0 + i * step; it.node.ty = MID; });
     }
     this.w = w; this.h = h;
     this.inner.style.width = `${w}px`; this.inner.style.height = `${h}px`;
-    this.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    this.svg.setAttribute('width', w); this.svg.setAttribute('height', h);
     for (const it of this.items) {
       const nd = it.node;
       if (nd.x == null || jump || this.calm.matches) { nd.x = nd.tx; nd.y = nd.ty; }
     }
     this.moving = true;
-  }
-
-  #stops() {
-    const len = this.tall ? this.h : this.w, along = this.tall ? 'y' : 'x';
-    const set = (k, v) => this.grad.setAttribute(k, v);
-    set('x1', 0); set('y1', 0); set('x2', this.tall ? 0 : len); set('y2', this.tall ? len : 0);
-    const colour = (it) => (it.kind === 'lit' ? ERAS[decadeOf(it.song.y)].hex : it.kind === 'ghost' ? '#ffffff' : '#5b5070');
-    const stops = this.items.map((it) => [it.node[along] / len, colour(it)]);
-    if (!stops.length) return;
-    const first = stops[0], last = stops.at(-1);
-    const all = [[0, first[1]], ...stops, [1, last[1]]];
-    while (this.grad.childNodes.length > all.length) this.grad.lastChild.remove();
-    all.forEach(([at, c], i) => {
-      const s = this.grad.childNodes[i] ?? this.grad.appendChild(svg('stop'));
-      s.setAttribute('offset', Math.max(0, Math.min(1, at)).toFixed(4));
-      s.setAttribute('stop-color', c);
-    });
   }
 
   draw(dt) {
@@ -175,23 +132,13 @@ export class Line {
       far = Math.max(far, Math.abs(n.tx - n.x), Math.abs(n.ty - n.y));
       n.el.style.transform = `translate(${n.x.toFixed(1)}px,${n.y.toFixed(1)}px)`;
     }
-    const tall = this.tall, pts = this.items.map((i) => i.node);
-    const path = tall
-      ? [{ x: 46, y: -10 }, ...pts, { x: 46, y: this.h + 10 }]
-      : [{ x: -10, y: 112 }, ...pts, { x: this.w + 10, y: 112 }];
-    const d = curve(path);
-    for (const p of this.paths) p.setAttribute('d', d);
-    this.#stops();
-
+    const tall = this.tall;
     const lit = this.items.filter((i) => i.kind === 'lit').map((i) => i.node);
     this.gaps.forEach((b, g) => {
       const a = lit[g - 1], c = lit[g];
       const reach = tall ? 46 : Math.min(92, (this.w - (lit.at(-1).x - lit[0].x)) / 4 + 24);
-      const at = a && c ? { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 }
-        : a ? (tall ? { x: 46, y: a.y + reach } : { x: a.x + reach, y: (a.y + 112) / 2 })
-          : (tall ? { x: 46, y: c.y - reach } : { x: c.x - reach, y: (c.y + 112) / 2 });
+      const at = a && c ? { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 } : tall ? { x: AXIS, y: a ? a.y + reach : c.y - reach } : { x: a ? a.x + reach : c.x - reach, y: MID };
       b.style.transform = `translate(${tall ? 0 : at.x.toFixed(1)}px,${at.y.toFixed(1)}px)`;
-      if (tall) b.style.setProperty('--bx', `${at.x.toFixed(1)}px`);
     });
     if (far < 0.15) this.moving = false;
   }
