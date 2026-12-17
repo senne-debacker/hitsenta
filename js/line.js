@@ -1,7 +1,7 @@
-// A player's line: a glass tube of light through every song they have placed,
-// coloured by decade. Runs left to right on wide screens, top to bottom on phones.
+// A player's line: a printed ribbon through every song they have placed, each
+// one a record in the colour of its decade. Runs left to right on wide screens, top to bottom on phones.
 
-import { ERAS, UNLIT } from './palette.js';
+import { ERAS, INK } from './palette.js';
 import { decadeOf } from './engine.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -19,11 +19,8 @@ export function curve(pts) {
   return d;
 }
 
-// Halo, bright rim, dark glass, coloured fill, white-hot filament.
-const LAYERS = [
-  ['halo', 58, 0.07], ['halo', 42, 0.1], ['halo', 30, 0.16],
-  ['rim', 20, 1], ['glass', 16.5, 1], ['fill', 16.5, 0.42], ['hot', 5, 0.35], ['core', 1.6, 0.95],
-];
+// Dark edge, colour, halftone.
+const LAYERS = [['edge', 30], ['fill', 20], ['dots', 20]];
 
 let uid = 0;
 
@@ -38,8 +35,10 @@ export class Line {
     this.inner = el('div', 'line-inner');
     this.svg = svg('svg', { 'aria-hidden': 'true' });
     this.grad = svg('linearGradient', { id: this.id, gradientUnits: 'userSpaceOnUse' });
-    const defs = svg('defs'); defs.append(this.grad);
-    this.paths = LAYERS.map(([cls, w, op]) => svg('path', { class: cls, 'stroke-width': w, opacity: op, stroke: cls === 'glass' ? '#0b0722' : cls === 'core' || cls === 'hot' ? '#fff' : `url(#${this.id})` }));
+    const tile = svg('pattern', { id: `${this.id}d`, width: 7, height: 7, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+    tile.append(svg('circle', { cx: 3.5, cy: 3.5, r: 1.7, fill: INK }));
+    const defs = svg('defs'); defs.append(this.grad, tile);
+    this.paths = LAYERS.map(([cls, w]) => svg('path', { class: cls, 'stroke-width': w, stroke: cls === 'edge' ? INK : `url(#${this.id}${cls === 'dots' ? 'd' : ''})` }));
     this.svg.append(defs, ...this.paths);
     this.inner.append(this.svg);
     root.replaceChildren(this.inner);
@@ -88,6 +87,7 @@ export class Line {
     if (kind === 'ghost') cap.append(el('b', 'year', '?'), el('span', 'what', 'This one goes here'));
     else {
       n.style.setProperty('--c', ERAS[decadeOf(song.y)].hex);
+      n.style.setProperty('--lp', `var(--lp${decadeOf(song.y)})`);
       const what = el('span', 'what');
       what.append(el('strong', '', song.t), el('em', '', song.a));
       cap.append(el('b', 'year', song.y), what);
@@ -155,16 +155,16 @@ export class Line {
     const len = this.tall ? this.h : this.w, along = this.tall ? 'y' : 'x';
     const set = (k, v) => this.grad.setAttribute(k, v);
     set('x1', 0); set('y1', 0); set('x2', this.tall ? 0 : len); set('y2', this.tall ? len : 0);
-    const colour = (it) => (it.kind === 'lit' ? ERAS[decadeOf(it.song.y)].hex : UNLIT);
-    const stops = this.items.map((it) => [it.node[along] / len, colour(it), it.kind === 'missed' ? 0.25 : 1]);
+    const colour = (it) => (it.kind === 'lit' ? ERAS[decadeOf(it.song.y)].hex : it.kind === 'ghost' ? '#ffffff' : '#5b5070');
+    const stops = this.items.map((it) => [it.node[along] / len, colour(it)]);
     if (!stops.length) return;
     const first = stops[0], last = stops.at(-1);
-    const all = [[0, first[1], 0.75], ...stops, [1, last[1], 0.75]];
+    const all = [[0, first[1]], ...stops, [1, last[1]]];
     while (this.grad.childNodes.length > all.length) this.grad.lastChild.remove();
-    all.forEach(([at, c, op], i) => {
+    all.forEach(([at, c], i) => {
       const s = this.grad.childNodes[i] ?? this.grad.appendChild(svg('stop'));
       s.setAttribute('offset', Math.max(0, Math.min(1, at)).toFixed(4));
-      s.setAttribute('stop-color', c); s.setAttribute('stop-opacity', op);
+      s.setAttribute('stop-color', c);
     });
   }
 
@@ -206,7 +206,7 @@ export class Line {
     else {
       const box = this.root.getBoundingClientRect(), y = box.top + n.ty;
       const top = 250, bottom = innerHeight - 190;
-      if (y < top || y > bottom) scrollBy({ top: y - (top + bottom) / 2, behavior: smooth });
+      if (y < top || y > bottom) scrollBy({ top: y < top ? y - top : y - bottom, behavior: smooth });
     }
   }
 }

@@ -1,61 +1,51 @@
-// The logo: one tube of light that comes in from the left edge of the screen,
-// spells the name, and runs out of the right.
-const NS = 'http://www.w3.org/2000/svg';
-const GLYPH = {
-  T: [68, ['M34 0V100']],
-  A: [64, ['M0 100V32a32 32 0 0 1 64 0V100', 'M0 64H64']],
-  S: [58, ['M56 18A27.5 25 0 0 0 29 0H27A25 25 0 0 0 27 50H31A25 25 0 0 1 31 100H29A27.5 25 0 0 1 2 82']],
-  E: [50, ['M50 0H0V100H50', 'M0 50H42']],
-  N: [64, ['M0 100V0L64 100V0']],
-  I: [20, ['M10 0V100']],
-  H: [62, ['M0 0V100', 'M62 0V100', 'M0 50H62']],
-};
-const GAP = 25;
+// The logo. HITSENTA has eight letters and the game has eight decades, so each
+// letter wears its decade's colour and throws a side in the next one along.
+import { ERAS, INKS } from './palette.js';
+import { Pen, circle } from './print.js';
 
-// Coordinates are moved into place rather than transformed, so that one
-// gradient can run across the whole word.
-function move(path, dx, dy) {
-  return path.replace(/([MLHVAa])([^MLHVAa]*)/g, (_, cmd, args) => {
-    const n = args.trim().split(/[\s,]+/).filter(Boolean).map(Number);
-    if (cmd === 'H') n[0] += dx;
-    if (cmd === 'V') n[0] += dy;
-    if (cmd === 'M' || cmd === 'L') { n[0] += dx; n[1] += dy; }
-    if (cmd === 'A') { n[5] += dx; n[6] += dy; }
-    return cmd + n.join(' ');
-  });
+// Letters are 200 tall. Parts are filled, or stroked when they have a width.
+const LETTERS = {
+  H: [150, [{ d: 'M0 0H54V74H96V0H150V200H96V124H54V200H0Z' }]],
+  I: [60, [{ d: `M2 72H58V200H2Z${circle(30, 30, 30)}`, cut: circle(30, 30, 9) }]],
+  T: [150, [{ d: 'M0 0H150V52H102V200H48V52H0Z' }]],
+  S: [140, [{ d: 'M122 50A40 25 0 0 0 78 26H64A36.5 36.5 0 0 0 64 100H76A37 37 0 0 1 76 174H62A40 25 0 0 1 18 150', width: 52 }]],
+  E: [126, [{ d: 'M0 0H126V50H54V76H112V124H54V150H126V200H0Z' }]],
+  N: [156, [{ d: 'M0 0H52L104 98V0H156V200H104L52 102V200H0Z' }]],
+  A: [176, [{ d: 'M60 0H116L176 200H120L110 162H66L56 200H0Z', cut: circle(88, 102, 18) }]],
+};
+const GAP = 15, SIDE = 15, PAD = 4;
+
+function letter(ch, era, px) {
+  const [w, parts] = LETTERS[ch], p = new Pen(w + SIDE + PAD * 2, 200 + SIDE + PAD * 2, px);
+  p.g.translate(PAD, PAD);
+  const side = era < 7 ? ERAS[era + 1].hex : ERAS[0].hex, box = [-PAD, -PAD, w + PAD * 2, 200 + PAD * 2];
+  for (const part of parts) {
+    const path = new Path2D(part.d);
+    for (let s = SIDE; s > 0; s -= 0.75) { p.g.save(); p.g.translate(s, s); p.fill(path, side, { width: part.width }); p.g.restore(); }
+    p.fill(path, { stops: [[0, INKS[era][0]], [0.42, ERAS[era].hex], [1, INKS[era][1]]], angle: 68, ...(era % 2 ? { dots: 5, grain: 0.85 } : { grain: 0.85 }) }, { box, width: part.width });
+    if (part.cut) p.fill(part.cut, '#0b0418');
+  }
+  return p.canvas;
 }
 
-export function wordmark(lines, label = 'HITSENTA') {
-  const s = document.createElementNS(NS, 'svg');
-  const id = `wm${Math.random().toString(36).slice(2, 7)}`;
-  const PAD = 34, ROW = 152;
-  const widths = lines.map((l) => [...l].reduce((w, ch) => w + GLYPH[ch][0] + GAP, -GAP));
-  const W = Math.max(...widths);
-  let d = '';
-  lines.forEach((l, row) => {
-    let x = (W - widths[row]) / 2;
-    const y = row * ROW;
-    [...l].forEach((ch, i) => {
-      const shift = (p) => `<path d="${move(p, x, y)}" pathLength="1"/>`;
-      d += GLYPH[ch][1].map(shift).join('');
-      // The line runs in through the bar of the first letter and out through the last.
-      if (ch === 'T') d += `<path d="M${x} ${y}H${x + 68}" pathLength="1"/>`;
-      if (row === 0 && i === 0) d += `<path d="M-3000 ${y + 50}H${x}" pathLength="1"/>`;
-      if (row === lines.length - 1 && i === l.length - 1) d += `<path d="M${x + GLYPH[ch][0]} ${y + 64}H4000" pathLength="1"/>`;
-      x += GLYPH[ch][0] + GAP;
-    });
-  });
-  const H = (lines.length - 1) * ROW + 100;
-  const cols = ['#ff7a3d', '#ff5d73', '#ff4fc3', '#b86bff', '#6c7dff', '#35b4ff', '#25e6cf', '#8af05a'];
-  s.setAttribute('viewBox', `${-PAD} ${-PAD} ${W + PAD * 2} ${H + PAD * 2}`);
-  s.setAttribute('role', 'img'); s.setAttribute('aria-label', label);
-  s.setAttribute('class', 'wordmark');
-  s.innerHTML = `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${W}" y2="${H * 0.25}">
-    ${cols.map((c, i) => `<stop offset="${i / 7}" stop-color="${c}"/>`).join('')}</linearGradient>
-    <g id="${id}g">${d}</g></defs>
-    ${[[46, 0.06], [32, 0.1], [23, 0.16]].map(([w, o]) => `<use href="#${id}g" stroke="url(#${id})" stroke-width="${w}" opacity="${o}"/>`).join('')}
-    <use href="#${id}g" stroke="url(#${id})" stroke-width="15"/><use href="#${id}g" stroke="#0b0722" stroke-width="12"/>
-    <use href="#${id}g" stroke="url(#${id})" stroke-width="12" opacity=".68"/><use href="#${id}g" stroke="#fff" stroke-width="4.4" opacity=".4"/>
-    <use href="#${id}g" stroke="#fff" stroke-width="1.5"/>`;
-  return s;
+/** rows: how the name is split over lines. Every row is set to the same width. */
+export function wordmark(rows, width) {
+  const box = document.createElement('div');
+  box.className = 'wordmark'; box.setAttribute('role', 'img'); box.setAttribute('aria-label', 'HITSENTA');
+  let era = 0;
+  for (const row of rows) {
+    const glyphs = [...row];
+    const total = glyphs.reduce((n, ch) => n + LETTERS[ch][0] + GAP, SIDE - GAP), high = 200 + SIDE;
+    const line = document.createElement('div');
+    line.className = 'wm-row'; line.style.aspectRatio = `${total} / ${high}`;
+    let x = 0;
+    for (const ch of glyphs) {
+      const w = LETTERS[ch][0], full = w + SIDE + PAD * 2, c = letter(ch, era, (full / total) * width);
+      c.style.cssText = `left:${((x - PAD) / total) * 100}%;top:${(-PAD / high) * 100}%;width:${(full / total) * 100}%;--i:${era}`;
+      line.append(c);
+      x += w + GAP; era++;
+    }
+    box.append(line);
+  }
+  return box;
 }

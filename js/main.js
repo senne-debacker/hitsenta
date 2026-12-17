@@ -2,10 +2,12 @@ import { h, icon } from './dom.js';
 import { Deck } from './audio.js';
 import { Scene } from './scene.js';
 import { Line } from './line.js';
-import { Ring } from './ring.js';
+import { Disc } from './disc.js';
+import { bounce, crowd } from './props.js';
+import { Pen, SLEEVES, STAR, burst as boom, eraRecord, picture, stock, yearInk } from './print.js';
 import { Camera } from './camera.js';
 import { wordmark } from './wordmark.js';
-import { ERAS, UNLIT } from './palette.js';
+import { CONFETTI, ERAS, INKS } from './palette.js';
 import { AUTO_COST, DIM_COST, FUSES, MAX_PLAYERS, SHOOT_SECONDS, TEAMS, VOTE_SECONDS, cleanName, decadeOf } from './engine.js';
 import { LocalSession } from './session.js';
 import { HostSession, betterRoom, cleanCode, joinByCode, quickMatch } from './net.js';
@@ -44,13 +46,13 @@ const ERRORS = {
 
 // ---------------------------------------------------------------- screens
 
-function show(name, node, horizon) {
+function show(name, node, look, horizon) {
   screen?.close?.();
   screen = { name };
   document.body.dataset.screen = name;
   root.replaceChildren(node);
   scrollTo(0, 0);
-  if (horizon) scene.set('idle', horizon);
+  scene.set(look, horizon);
 }
 
 function toast(text) {
@@ -88,26 +90,36 @@ function home(message) {
   const join = go(() => { if (code.value.length < 4) { note.textContent = 'Room codes are four characters long.'; code.focus(); return; } joinRoom(code.value); });
 
   const small = innerWidth < 720;
+  const mode = (art, title, text, act, hot) => {
+    const p = new Pen(160, 120, small ? 190 : 290);
+    p.g.translate(80, 60); SLEEVES[art](p);
+    return h('button', { class: `mode ${art}${hot ? ' hot' : ''}`, type: 'button', onclick: go(act) }, p.canvas, h('b', {}, title), h('span', {}, text));
+  };
+  const logo = wordmark(small ? ['HIT', 'SENTA'] : ['HITSENTA'], small ? innerWidth * 0.78 : Math.min(1040, innerWidth * 0.8));
   const main = h('main', { class: `home${invited ? ' invited' : ''}` },
     h('header', { class: 'corner' }, h('button', { class: 'plain text', type: 'button', onclick: help }, 'How to play'), soundControl()),
-    h('h1', {}, wordmark(small ? ['HIT', 'SENTA'] : ['HITSENTA'])),
-    h('p', { class: 'tag' }, 'Hear a song. Find its place in time.'),
+    h('h1', {}, logo),
+    h('div', { class: 'sky' }, crowd('home')),
     h('div', { class: 'launch' },
-      h('div', { class: 'who' }, h('label', { for: 'name' }, 'Playing as'), name),
+      h('div', { class: 'hello' }, h('p', { class: 'tag' }, 'Hear a song. Find its place in time.'),
+        h('div', { class: 'who' }, h('label', { for: 'name' }, 'Playing as'), name)),
       invited && h('form', { class: 'joining', onsubmit: join },
         h('p', {}, 'You’re invited to room ', h('b', {}, invited)),
         h('button', { class: 'btn hot', type: 'submit' }, 'Join the room')),
       h('div', { class: 'modes' },
-        h('button', { class: `btn${invited ? '' : ' hot'}`, type: 'button', onclick: go(online) }, h('b', {}, 'Quick match'), h('span', {}, 'Play whoever’s online')),
-        h('button', { class: 'btn', type: 'button', onclick: go(() => hostRoom()) }, h('b', {}, 'Play with friends'), h('span', {}, 'Make a room, send the link')),
-        h('button', { class: 'btn', type: 'button', onclick: go(() => hostRoom({ teams: 2 })) }, h('b', {}, 'Team mode'), h('span', {}, 'Share a line, beat the others')),
-        h('button', { class: 'btn', type: 'button', onclick: go(() => hostRoom({ party: true, goal: 10, seconds: 45 })) }, h('b', {}, 'Party mode'), h('span', {}, 'Floor-fillers and photo rounds'))),
+        mode('quick', 'Quick match', 'Play whoever’s online', online, !invited),
+        mode('friends', 'Play with friends', 'Make a room, send the link', () => hostRoom()),
+        mode('teams', 'Team mode', 'Share a line, beat the others', () => hostRoom({ teams: 2 })),
+        mode('party', 'Party mode', 'Floor-fillers and photo rounds', () => hostRoom({ party: true, goal: 10, seconds: 45 }))),
       h('div', { class: 'more' },
         h('button', { class: 'plain text', type: 'button', onclick: go(solo) }, 'Solo run', store.best ? h('small', {}, `best ${store.best}`) : null),
         h('button', { class: 'plain text', type: 'button', onclick: go(passSetup) }, 'Share one device'),
         !invited && h('form', { class: 'codebox', onsubmit: join }, code, h('button', { class: 'plain text', type: 'submit' }, 'Join room'))),
       note));
-  show('home', main, small ? 0.5 : 0.47);
+  show('home', main, 'dream', 0.55);
+  // Put the horizon where the sky ends on this screen.
+  const settle = () => { if (main.isConnected) scene.set('dream', Math.max(0.3, Math.min(0.72, 1 - (main.querySelector('.launch').getBoundingClientRect().top + scrollY) / innerHeight))); };
+  screen.settle = settle; settle();
 }
 
 function help() {
@@ -116,7 +128,7 @@ function help() {
 }
 
 function busy(text) {
-  show('busy', h('main', { class: 'wait' }, h('div', { class: 'loader', 'aria-hidden': 'true' }, ERAS.map((e, i) => h('i', { style: { '--c': e.hex, '--i': i } }))), h('p', { role: 'status' }, text), h('button', { class: 'plain text', type: 'button', onclick: () => home() }, 'Cancel')), 0.5);
+  show('busy', h('main', { class: 'wait' }, h('div', { class: 'loader', 'aria-hidden': 'true' }, ERAS.map((_, i) => h('i', { style: { '--lp': `var(--lp${i})`, '--i': i } }))), h('p', { role: 'status' }, text), h('button', { class: 'plain text', type: 'button', onclick: () => home() }, 'Cancel')), 'dream', 0.4);
 }
 
 async function connect(text, make) {
@@ -182,7 +194,7 @@ function passSetup() {
         if (settings.teams && new Set(rows.map((r) => r.team)).size < 2) { toast('Put someone on a second team first.'); return; }
         deck.unlock();
         local('turns', rows, settings);
-      } }, 'Start playing'))), 0.62);
+      } }, 'Start playing')), crowd('side')), 'stage', 0.3);
 }
 
 const topbar = (...extra) => h('header', { class: 'bar' },
@@ -222,7 +234,7 @@ function lobby() {
   const actions = h('div', { class: 'lobby-go' });
   show('lobby', h('main', { class: 'lobby' }, topbar(),
     h('section', { class: 'lobby-a' }, title, people),
-    h('section', { class: 'lobby-b' }, panel, actions)), 0.62);
+    h('section', { class: 'lobby-b' }, panel, actions), crowd('side')), 'stage', 0.3);
 
   const link = () => `${location.origin}${location.pathname}?room=${view.code}`;
   const share = async () => {
@@ -303,9 +315,10 @@ function game() {
     foot: h('footer', { class: 'controls' }),
   };
   ui.ringBox.append(ui.canvas, ui.play);
-  show('game', h('main', { class: 'game' }, topbar(ui.round), ui.strip, ui.stage, ui.line, ui.foot), innerWidth < 720 ? 0.66 : 0.5);
+  const band = crowd('game');
+  show('game', h('main', { class: 'game' }, topbar(ui.round), ui.strip, ui.stage, ui.line, ui.foot), 'secret', innerWidth < 720 ? 0.7 : 0.5);
   const line = new Line(ui.line, choose);
-  const ring = new Ring(ui.canvas);
+  const disc = new Disc(ui.canvas);
 
   const guess = h('input', { placeholder: 'Name the title or artist', maxlength: '80', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Name the title or artist', enterkeyhint: 'send' });
   const guessForm = h('form', { class: 'guess', onsubmit: (e) => { e.preventDefault(); if (guess.value.trim()) session.send({ t: 'guess', text: guess.value }); } },
@@ -408,7 +421,7 @@ function game() {
     if (view.phase === 'play') {
       guess.value = ''; heard.dataset.miss = '';
       ui.stage.className = 'stage listening';
-      ui.stage.replaceChildren(ui.ringBox, ui.clock, ui.trouble);
+      ui.stage.replaceChildren(band, ui.ringBox, ui.clock, ui.trouble);
       paintTrouble();
     } else { paintReveal(s); paintAfter(); }
     return undefined;
@@ -490,6 +503,11 @@ function game() {
 
   const cover = (s) => h('img', { class: 'art', alt: '', src: s.art.replace('100x100', '400x400'), width: 200, height: 200 });
 
+  const tint = (era) => {
+    const set = (k, v) => ui.stage.style.setProperty(k, v);
+    set('--c', ERAS[era].hex); set('--c1', INKS[era][0]); set('--c2', INKS[era][1]); set('--ink-year', `url(${yearInk(era)})`);
+  };
+
   function paintReveal(s) {
     const r = meNow()?.result, era = decadeOf(s.y);
     const where = !r ? null : r.before == null ? `It goes before ${r.after}.` : r.after == null ? `It goes after ${r.before}.` : r.before === r.after ? `It goes with ${r.before}.` : `It goes between ${r.before} and ${r.after}.`;
@@ -497,10 +515,10 @@ function game() {
       : r.ok ? (r.solo ? `Only ${view.teams ? 'your team' : 'you'} got it. That’s a bonus spark.` : `Right place. It’s on ${view.teams ? 'your team’s' : 'your'} line.`)
         : r.gap == null ? `Out of time. ${where}` : `Wrong place. ${where}`;
     ui.stage.className = `stage reveal ${r?.ok ? 'ok' : 'no'}`;
-    ui.stage.style.setProperty('--c', ERAS[era].hex);
+    tint(era);
     const year = h('p', { class: 'bigyear' }, s.y);
     ui.stage.replaceChildren(
-      h('div', { class: 'disc' }, cover(s)), whole,
+      h('div', { class: 'disc' }, eraRecord(era, 270, '#0b0418'), cover(s)), whole,
       h('div', { class: 'facts' }, year, h('h2', {}, s.t), h('p', { class: 'by' }, s.a), h('p', { class: 'verdict' }, icon(r?.ok ? 'check' : 'cross'), said), pour,
         h('div', { class: 'act' }, nextButton(), hearButton(), h('a', { class: 'plain text', href: s.url, target: '_blank', rel: 'noopener' }, 'Apple Music'))));
     if (!calm.matches) {
@@ -510,7 +528,7 @@ function game() {
     }
     scene.reveal(era, !!r?.ok);
     deck.fx(r?.ok ? 'lit' : 'miss');
-    if (r?.ok) setTimeout(() => burst(ui.stage.querySelector('.disc'), 46, ERAS[era].hex), 60);
+    if (r?.ok) setTimeout(() => burst(ui.stage.querySelector('.disc'), 46, [ERAS[era].hex, ...INKS[era], '#ffffff']), 60);
     if (r?.solo) setTimeout(() => burst(year, 40), 350);
   }
 
@@ -604,9 +622,9 @@ function game() {
     const names = b.winners.map(nameOf), one = b.sides.length === 1, team = view.teams && view.mode === 'together' && one && nameOf(b.sides[0]);
     const order = b.by.map((id, i) => ({ id, i, votes: b.votes[i], won: b.winners.includes(id) }));
     ui.stage.className = 'stage award';
-    ui.stage.style.setProperty('--c', ERAS[era].hex);
+    tint(era);
     ui.stage.replaceChildren(
-      h('div', { class: 'winners' }, order.filter((o) => o.won).map((o) => h('img', { src: photos.get(o.i) ?? '', alt: `${nameOf(o.id)}’s cover` }))), whole,
+      h('div', { class: 'winners' }, names.length > 0 && picture(460, (p) => boom(p, ['#ffffff', '#f8fa19', INKS[era][0], ERAS[era].hex], 16, 34, 5)), order.filter((o) => o.won).map((o) => h('img', { src: photos.get(o.i) ?? '', alt: `${nameOf(o.id)}’s cover` }))), whole,
       h('div', { class: 'facts' },
         h('p', { class: 'kicker' }, `${s.t}, ${s.a}, ${s.y}`),
         h('h2', {}, one ? `${list(names)} ${names.length > 1 ? 'win' : 'wins'} the cover shoot` : names.length ? `${list(names)} tie` : b.count ? 'Nobody voted' : 'No covers this time'),
@@ -654,7 +672,7 @@ function game() {
     const now = performance.now();
     const total = (view.phase === 'shoot' ? SHOOT_SECONDS : view.phase === 'vote' ? VOTE_SECONDS : view.settings.seconds) * 1000;
     const left = deadline ? Math.max(0, deadline - now) : null;
-    if (view.phase === 'play') ring.draw(dt, levels, left == null ? 1 : left / total, UNLIT, deck.state === 'loading');
+    if (view.phase === 'play') { disc.draw(dt, levels, left == null ? 1 : left / total, deck.state === 'loading', deck.state === 'playing' || !listening()); bounce(band, levels); }
     const text = left == null || !['play', 'shoot', 'vote'].includes(view.phase) ? '' : String(Math.ceil(left / 1000));
     if (ui.clock.textContent !== text) {
       ui.clock.textContent = text;
@@ -691,8 +709,7 @@ function over() {
       h('div', { class: 'act' },
         host ? h('button', { class: 'btn hot', type: 'button', onclick: () => { deck.unlock(); session.send({ t: 'again' }); if (view.mode !== 'together') session.send({ t: 'start' }); } }, solo ? 'Run again' : 'Play again') : h('p', { class: 'soon' }, 'Waiting for the host to start another.'),
         h('button', { class: 'plain text', type: 'button', onclick: () => home() }, 'Back to the start'))),
-    box), innerWidth < 720 ? 0.6 : 0.5);
-  scene.set('idle');
+    box), 'dream', innerWidth < 720 ? 0.42 : 0.4);
   const line = new Line(box, () => {});
   line.set({ songs: star.line.map((id) => byId.get(id)), ghost: null, pickable: false });
   screen.frame = (dt) => line.draw(dt);
@@ -740,15 +757,16 @@ function leave() {
   s?.leave();
 }
 
-// ---------------------------------------------------------------- gold sparks
+// ---------------------------------------------------------------- confetti
 
 const bits = [];
-function burst(el, n = 30, colour = '#ffc857') {
+const BIT = { star: new Path2D(STAR), dot: new Path2D('M-30 0a30 30 0 1 0 60 0a30 30 0 1 0 -60 0Z'), tri: new Path2D('M-34 28L0 -34L34 28Z') };
+function burst(el, n = 30, colours = CONFETTI) {
   if (!el || calm.matches) return;
   const r = el.getBoundingClientRect();
   for (let i = 0; i < n; i++) {
     const a = Math.random() * 6.283, v = 70 + Math.random() * 330;
-    bits.push({ x: r.left + r.width / 2, y: r.top + r.height / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 110, life: 0.6 + Math.random() * 0.9, age: 0, c: Math.random() < 0.3 ? '#fff' : colour });
+    bits.push({ x: r.left + r.width / 2, y: r.top + r.height / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 110, life: 0.7 + Math.random(), age: 0, c: colours[i % colours.length], shape: BIT[['star', 'dot', 'tri'][i % 3]], size: 0.07 + Math.random() * 0.2, turn: a, spin: (Math.random() - 0.5) * 12 });
   }
 }
 function drawSparks(dt) {
@@ -759,19 +777,17 @@ function drawSparks(dt) {
   c.dataset.on = '1';
   g.setTransform(d, 0, 0, d, 0, 0);
   g.clearRect(0, 0, innerWidth, innerHeight);
-  g.globalCompositeOperation = 'lighter';
-  g.lineCap = 'round';
   for (let i = bits.length - 1; i >= 0; i--) {
     const b = bits[i];
     b.age += dt;
     if (b.age > b.life) { bits.splice(i, 1); continue; }
     b.vy += 420 * dt; b.vx *= 1 - 1.4 * dt; b.vy *= 1 - 0.9 * dt;
     b.x += b.vx * dt; b.y += b.vy * dt;
-    g.globalAlpha = (1 - b.age / b.life) ** 1.5;
-    g.strokeStyle = b.c; g.lineWidth = 2.2;
-    g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(b.x - b.vx * 0.03, b.y - b.vy * 0.03); g.stroke();
+    b.turn += b.spin * dt;
+    const z = b.size * Math.min(1, (1 - b.age / b.life) * 2.5), q = Math.cos(b.turn) * z * d, w = Math.sin(b.turn) * z * d;
+    g.setTransform(q, w, -w, q, b.x * d, b.y * d);
+    g.fillStyle = b.c; g.fill(b.shape);
   }
-  g.globalAlpha = 1;
 }
 
 // ---------------------------------------------------------------- go
@@ -790,11 +806,12 @@ function frame(now) {
 addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 40), { passive: true });
 
 let wide = innerWidth >= 720;
-addEventListener('resize', () => { const w = innerWidth >= 720; if (w !== wide) { wide = w; if (screen?.name === 'home') home(); } });
+addEventListener('resize', () => { const w = innerWidth >= 720; if (w !== wide) { wide = w; if (screen?.name === 'home') home(); } else screen?.settle?.(); });
 
 const dialog = document.getElementById('help');
 dialog.addEventListener('click', (e) => { if (e.target === dialog || e.target.closest('[data-close]')) dialog.close(); });
 
+stock();
 try {
   songs = await (await fetch('data/songs.json')).json();
   byId = new Map(songs.map((s) => [s.id, s]));
