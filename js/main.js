@@ -4,7 +4,7 @@ import { Scene } from './scene.js';
 import { Line } from './line.js';
 import { Disc } from './disc.js';
 import { bounce, crowd } from './props.js';
-import { Pen, SLEEVES, STAR, burst as boom, eraRecord, picture, stock, yearInk } from './print.js';
+import { EMBLEMS, STAR, eraRecord, picture, stock, yearInk } from './print.js';
 import { Camera } from './camera.js';
 import { wordmark } from './wordmark.js';
 import { CONFETTI, ERAS, INKS } from './palette.js';
@@ -62,7 +62,7 @@ function toast(text) {
 }
 
 const soundControl = () => {
-  const b = h('button', { class: 'plain', type: 'button', 'aria-label': 'Mute' }, icon(deck.volume ? 'sound' : 'mute'));
+  const b = h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Mute' }, icon(deck.volume ? 'sound' : 'mute'));
   const r = h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: String(deck.volume), 'aria-label': 'Volume' });
   const paint = () => { b.replaceChildren(icon(deck.volume ? 'sound' : 'mute')); b.setAttribute('aria-label', deck.volume ? 'Mute' : 'Unmute'); r.value = String(deck.volume); r.style.setProperty('--v', `${deck.volume * 100}%`); };
   let before = deck.volume || 0.8;
@@ -75,51 +75,59 @@ const soundControl = () => {
 function home(message) {
   leave();
   const invited = cleanCode(new URLSearchParams(location.search).get('room'));
+  // Every field shows its own problem, right where it happened.
+  const problem = (input, id) => {
+    const p = h('p', { class: 'error', id, role: 'alert' });
+    input.setAttribute('aria-describedby', id);
+    const say = (text) => { p.textContent = text; input.toggleAttribute('aria-invalid', !!text); if (text) { input.setAttribute('aria-invalid', 'true'); input.focus(); } };
+    input.addEventListener('input', () => { if (p.textContent) say(''); });
+    return [p, say];
+  };
   const name = h('input', { id: 'name', maxlength: '16', autocomplete: 'nickname', placeholder: 'Your name', value: store.name, spellcheck: 'false' });
-  const note = h('p', { class: 'note', role: 'alert' }, message ?? '');
-  const go = (fn) => async (e) => {
+  const [nameError, badName] = problem(name, 'name-error');
+  const go = (fn) => (e) => {
     e?.preventDefault();
     deck.unlock();
-    if (!name.value.trim()) { note.textContent = 'Type a name first, so the others know who you are.'; name.focus(); return; }
+    if (!name.value.trim()) { badName('Type a name first, so the others know who you are.'); return; }
     store.name = cleanName(name.value);
-    note.textContent = '';
     fn();
   };
-  const code = h('input', { class: 'code-in', maxlength: '4', placeholder: 'Code', 'aria-label': 'Room code', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', value: invited });
-  code.oninput = () => { code.value = cleanCode(code.value); };
-  const join = go(() => { if (code.value.length < 4) { note.textContent = 'Room codes are four characters long.'; code.focus(); return; } joinRoom(code.value); });
+  const code = h('input', { id: 'code', class: 'code-in', maxlength: '4', placeholder: 'ABCD', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false' });
+  const [codeError, badCode] = problem(code, 'code-error');
+  code.addEventListener('input', () => { code.value = cleanCode(code.value); });
+  const join = go(() => { if (code.value.length < 4) badCode('A room code has four characters.'); else joinRoom(code.value); });
 
   const small = innerWidth < 720;
-  const mode = (art, title, text, act, hot) => {
-    const p = new Pen(160, 120, small ? 190 : 290);
-    p.g.translate(80, 60); SLEEVES[art](p);
-    return h('button', { class: `mode ${art}${hot ? ' hot' : ''}`, type: 'button', onclick: go(act) }, p.canvas, h('b', {}, title), h('span', {}, text));
-  };
-  const logo = wordmark(small ? ['HIT', 'SENTA'] : ['HITSENTA'], small ? innerWidth * 0.78 : Math.min(1040, innerWidth * 0.8));
-  const main = h('main', { class: `home${invited ? ' invited' : ''}` },
-    h('header', { class: 'corner' }, h('button', { class: 'plain text', type: 'button', onclick: help }, 'How to play'), soundControl()),
-    h('h1', {}, logo),
-    h('div', { class: 'sky' }, crowd('home')),
+  const mode = (art, title, text, act) => h('button', { class: `mode ${art}`, type: 'button', onclick: go(act) },
+    picture(small ? 76 : 132, EMBLEMS[art], 124, 92), h('span', { class: 'words' }, h('b', {}, title), h('span', {}, text)), icon('next'));
+  const main = h('main', { class: 'home' },
+    h('header', { class: 'corner' }, h('button', { class: 'btn slim', type: 'button', onclick: help }, icon('help'), 'How to play'), soundControl()),
+    h('h1', {}, wordmark(['HITSENTA'], Math.min(820, innerWidth * 0.88))),
+    h('div', { class: 'sky' }),
     h('div', { class: 'launch' },
-      h('div', { class: 'hello' }, h('p', { class: 'tag' }, 'Hear a song. Find its place in time.'),
-        h('div', { class: 'who' }, h('label', { for: 'name' }, 'Playing as'), name)),
-      invited && h('form', { class: 'joining', onsubmit: join },
+      message && h('p', { class: 'note', role: 'alert' }, message),
+      h('div', { class: 'lead' }, h('p', { class: 'tag' }, 'Hear a song. Find its place in time.'),
+        h('div', { class: 'field who' }, h('label', { for: 'name' }, 'Your name'), name, nameError)),
+      invited && h('form', { class: 'invite', onsubmit: go(() => joinRoom(invited)) },
         h('p', {}, 'You’re invited to room ', h('b', {}, invited)),
         h('button', { class: 'btn hot', type: 'submit' }, 'Join the room')),
       h('div', { class: 'modes' },
-        mode('quick', 'Quick match', 'Play whoever’s online', online, !invited),
+        mode('quick', 'Quick match', 'Play whoever’s online', online),
         mode('friends', 'Play with friends', 'Make a room, send the link', () => hostRoom()),
         mode('teams', 'Team mode', 'Share a line, beat the others', () => hostRoom({ teams: 2 })),
         mode('party', 'Party mode', 'Floor-fillers and photo rounds', () => hostRoom({ party: true, goal: 10, seconds: 45 }))),
       h('div', { class: 'more' },
-        h('button', { class: 'plain text', type: 'button', onclick: go(solo) }, 'Solo run', store.best ? h('small', {}, `best ${store.best}`) : null),
-        h('button', { class: 'plain text', type: 'button', onclick: go(passSetup) }, 'Share one device'),
-        !invited && h('form', { class: 'codebox', onsubmit: join }, code, h('button', { class: 'plain text', type: 'submit' }, 'Join room'))),
-      note));
+        h('div', { class: 'alone' },
+          h('button', { class: 'btn', type: 'button', onclick: go(solo) }, icon('solo'), 'Solo run', store.best ? h('small', {}, `Best ${store.best}`) : null),
+          h('button', { class: 'btn', type: 'button', onclick: go(passSetup) }, icon('phone'), 'Share one device')),
+        !invited && h('form', { class: 'field', onsubmit: join, novalidate: true }, h('label', { for: 'code' }, 'Room code'),
+          h('div', { class: 'joined' }, code, h('button', { class: 'btn', type: 'submit' }, 'Join room')), codeError))));
   show('home', main, 'dream', 0.55);
-  // Put the horizon where the sky ends on this screen.
-  const settle = () => { if (main.isConnected) scene.set('dream', Math.max(0.3, Math.min(0.72, 1 - (main.querySelector('.launch').getBoundingClientRect().top + scrollY) / innerHeight))); };
-  screen.settle = settle; settle();
+  // The horizon sits where the controls begin, and stays there while you scroll.
+  const launch = main.querySelector('.launch');
+  screen.settle = () => scene.pin(Math.max(0.2, 1 - launch.getBoundingClientRect().top / innerHeight));
+  screen.settle();
+  document.fonts?.ready.then(() => { if (main.isConnected) screen.settle(); });
 }
 
 function help() {
@@ -128,7 +136,7 @@ function help() {
 }
 
 function busy(text) {
-  show('busy', h('main', { class: 'wait' }, h('div', { class: 'loader', 'aria-hidden': 'true' }, ERAS.map((_, i) => h('i', { style: { '--lp': `var(--lp${i})`, '--i': i } }))), h('p', { role: 'status' }, text), h('button', { class: 'plain text', type: 'button', onclick: () => home() }, 'Cancel')), 'dream', 0.4);
+  show('busy', h('main', { class: 'wait' }, h('div', { class: 'loader', 'aria-hidden': 'true' }, ERAS.map((_, i) => h('i', { style: { '--lp': `var(--lp${i})`, '--i': i } }))), h('p', { role: 'status' }, text), h('button', { class: 'btn', type: 'button', onclick: () => home() }, 'Cancel')), 'dream', 0.4);
 }
 
 async function connect(text, make) {
@@ -175,7 +183,7 @@ function passSetup() {
   const field = (value = '') => {
     const row = h('li', {}, h('input', { maxlength: '16', placeholder: `Player ${names.children.length + 1}`, value, 'aria-label': 'Player name' }),
       h('button', { class: 'team', type: 'button', onclick: () => { seat.set(row, (seat.get(row) + 1) % settings.teams); badge(row); } }),
-      h('button', { class: 'plain', type: 'button', 'aria-label': 'Remove player', onclick: () => { if (names.children.length > 2) row.remove(); } }, icon('cross')));
+      h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Remove player', onclick: () => { if (names.children.length > 2) row.remove(); } }, icon('cross')));
     names.append(row);
     badge(row);
     return row;
@@ -187,18 +195,18 @@ function passSetup() {
   show('setup', h('main', { class: 'lobby' },
     topbar(),
     h('section', { class: 'lobby-a' }, h('h2', {}, 'Who’s playing?'), names,
-      h('button', { class: 'plain text', type: 'button', onclick: () => { if (names.children.length < MAX_PLAYERS) field().querySelector('input').focus(); } }, 'Add a player')),
+      h('button', { class: 'btn', type: 'button', onclick: () => { if (names.children.length < MAX_PLAYERS) field().querySelector('input').focus(); } }, icon('plus'), 'Add a player')),
     h('section', { class: 'lobby-b' }, panel,
-      h('button', { class: 'btn hot wide', type: 'button', onclick: () => {
+      h('div', { class: 'lobby-go' }, h('button', { class: 'btn hot wide', type: 'button', onclick: () => {
         const rows = [...names.children].map((row, n) => ({ name: row.querySelector('input').value.trim() || `Player ${n + 1}`, team: seat.get(row) }));
         if (settings.teams && new Set(rows.map((r) => r.team)).size < 2) { toast('Put someone on a second team first.'); return; }
         deck.unlock();
         local('turns', rows, settings);
-      } }, 'Start playing')), crowd('side')), 'stage', 0.3);
+      } }, 'Start playing')))), 'stage', 0.3);
 }
 
 const topbar = (...extra) => h('header', { class: 'bar' },
-  h('button', { class: 'plain text leave', type: 'button', onclick: () => home() }, icon('exit'), h('span', {}, 'Leave')), ...extra, soundControl());
+  h('button', { class: 'btn slim leave', type: 'button', onclick: () => home() }, icon('exit'), h('span', {}, 'Leave')), ...extra, soundControl());
 
 // ---------------------------------------------------------------- settings and lobby
 
@@ -234,7 +242,7 @@ function lobby() {
   const actions = h('div', { class: 'lobby-go' });
   show('lobby', h('main', { class: 'lobby' }, topbar(),
     h('section', { class: 'lobby-a' }, title, people),
-    h('section', { class: 'lobby-b' }, panel, actions), crowd('side')), 'stage', 0.3);
+    h('section', { class: 'lobby-b' }, panel, actions)), 'stage', 0.3);
 
   const link = () => `${location.origin}${location.pathname}?room=${view.code}`;
   const share = async () => {
@@ -253,17 +261,17 @@ function lobby() {
     const person = (p) => h('li', { class: p.online ? '' : 'away' },
       h('span', { class: 'nm' }, p.name), p.bot && icon('robot'),
       h('small', {}, [p.id === view.host && 'host', p.id === session?.me && 'you'].filter(Boolean).join(', ')),
-      host && view.teams && h('button', { class: 'plain', type: 'button', 'aria-label': `Move ${p.name} to Team ${TEAMS[(p.team + 1) % view.teams.length]}`, onclick: () => session.send({ t: 'team', id: p.id, team: (p.team + 1) % view.teams.length }) }, icon('swap')),
-      host && p.id !== session.me && h('button', { class: 'plain', type: 'button', 'aria-label': `Remove ${p.name}`, onclick: () => session.send({ t: 'kick', id: p.id }) }, icon('cross')));
+      host && view.teams && h('button', { class: 'iconbtn', type: 'button', 'aria-label': `Move ${p.name} to Team ${TEAMS[(p.team + 1) % view.teams.length]}`, onclick: () => session.send({ t: 'team', id: p.id, team: (p.team + 1) % view.teams.length }) }, icon('swap')),
+      host && p.id !== session.me && h('button', { class: 'iconbtn', type: 'button', 'aria-label': `Remove ${p.name}`, onclick: () => session.send({ t: 'kick', id: p.id }) }, icon('cross')));
     const mine = view.players.find((p) => p.id === session?.me)?.team;
     people.replaceChildren(...(view.teams
       ? view.teams.flatMap((t) => [
-        h('li', { class: 'team-head' }, h('b', {}, ...teamMark(t.k)), t.k !== mine && h('button', { class: 'plain text', type: 'button', onclick: () => session.send({ t: 'team', team: t.k }) }, 'Join')),
+        h('li', { class: 'team-head' }, h('b', {}, ...teamMark(t.k)), t.k !== mine && h('button', { class: 'btn slim', type: 'button', onclick: () => session.send({ t: 'team', team: t.k }) }, 'Join')),
         ...(t.members.length ? view.players.filter((p) => p.team === t.k).map(person) : [h('li', { class: 'empty' }, 'Nobody yet')])])
       : view.players.map(person)),
     host ? h('li', { class: 'add' },
-      n < MAX_PLAYERS && h('button', { class: 'plain text', type: 'button', onclick: () => session.send({ t: 'bot' }) }, 'Add a robot'),
-      view.teams && n > 2 && h('button', { class: 'plain text', type: 'button', onclick: () => session.send({ t: 'shuffle' }) }, 'Shuffle the teams')) : '');
+      n < MAX_PLAYERS && h('button', { class: 'btn slim', type: 'button', onclick: () => session.send({ t: 'bot' }) }, icon('robot'), 'Add a robot'),
+      view.teams && n > 2 && h('button', { class: 'btn slim', type: 'button', onclick: () => session.send({ t: 'shuffle' }) }, icon('swap'), 'Shuffle the teams')) : '');
     panel.replaceChildren(...settingRows(view.settings, host, (settings) => session.send({ t: 'settings', settings }), 'together'));
     const humans = view.players.filter((p) => !p.bot).length;
     const crews = view.teams ? view.teams.filter((t) => t.members.length).length : n;
@@ -321,8 +329,8 @@ function game() {
   const disc = new Disc(ui.canvas);
 
   const guess = h('input', { placeholder: 'Name the title or artist', maxlength: '80', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Name the title or artist', enterkeyhint: 'send' });
-  const guessForm = h('form', { class: 'guess', onsubmit: (e) => { e.preventDefault(); if (guess.value.trim()) session.send({ t: 'guess', text: guess.value }); } },
-    guess, h('button', { class: 'plain text', type: 'submit' }, 'Guess'));
+  const guessForm = h('form', { class: 'guess joined', onsubmit: (e) => { e.preventDefault(); if (guess.value.trim()) session.send({ t: 'guess', text: guess.value }); } },
+    guess, h('button', { class: 'btn', type: 'submit' }, 'Guess'));
   const heard = h('p', { class: 'heard', role: 'status' });
   const dim = h('button', { class: 'power', type: 'button', onclick: () => session.send({ t: 'dim' }) }, 'Rule out half', h('span', { class: 'cost' }, icon('spark'), DIM_COST));
   const auto = h('button', { class: 'power', type: 'button', onclick: () => session.send({ t: 'auto' }) }, 'Place it for me', h('span', { class: 'cost' }, icon('spark'), AUTO_COST));
@@ -520,7 +528,7 @@ function game() {
     ui.stage.replaceChildren(
       h('div', { class: 'disc' }, eraRecord(era, 270, '#0b0418'), cover(s)), whole,
       h('div', { class: 'facts' }, year, h('h2', {}, s.t), h('p', { class: 'by' }, s.a), h('p', { class: 'verdict' }, icon(r?.ok ? 'check' : 'cross'), said), pour,
-        h('div', { class: 'act' }, nextButton(), hearButton(), h('a', { class: 'plain text', href: s.url, target: '_blank', rel: 'noopener' }, 'Apple Music'))));
+        h('div', { class: 'act' }, nextButton(), hearButton(), h('a', { class: 'btn ghost', href: s.url, target: '_blank', rel: 'noopener' }, 'Apple Music', icon('out')))));
     if (!calm.matches) {
       const from = performance.now(), start = s.y + (Math.random() < 0.5 ? -23 : 23);
       const spin = (t) => { const k = Math.min(1, (t - from) / 620), e = 1 - (1 - k) ** 3; year.textContent = Math.round(start + (s.y - start) * e); if (k < 1 && year.isConnected) requestAnimationFrame(spin); };
@@ -528,8 +536,8 @@ function game() {
     }
     scene.reveal(era, !!r?.ok);
     deck.fx(r?.ok ? 'lit' : 'miss');
-    if (r?.ok) setTimeout(() => burst(ui.stage.querySelector('.disc'), 46, [ERAS[era].hex, ...INKS[era], '#ffffff']), 60);
-    if (r?.solo) setTimeout(() => burst(year, 40), 350);
+    if (r?.ok) setTimeout(() => burst(ui.stage.querySelector('.disc'), 22, [ERAS[era].hex, ...INKS[era], '#ffffff']), 60);
+    if (r?.solo) setTimeout(() => burst(year, 18), 350);
   }
 
   // ---- cover shoot
@@ -563,7 +571,7 @@ function game() {
       try { shot.data = await Camera.fromFile(file.files[0]); camera?.stop(); taken(); } catch { hint.textContent = 'That file isn’t a photo this browser can open.'; }
       file.value = '';
     };
-    const choosePhoto = () => h('button', { class: 'plain text', type: 'button', onclick: () => file.click() }, 'Choose a photo');
+    const choosePhoto = () => h('button', { class: 'btn', type: 'button', onclick: () => file.click() }, 'Choose a photo');
     const empty = () => {
       frame.className = 'frame';
       frame.replaceChildren(icon('camera'));
@@ -580,7 +588,7 @@ function game() {
       frame.replaceChildren(video);
       keys.replaceChildren(
         h('button', { class: 'shutter', type: 'button', 'aria-label': 'Take the photo', onclick: () => { shot.data = camera.snap(); camera.stop(); deck.fx('lock'); taken(); } }),
-        h('button', { class: 'plain', type: 'button', 'aria-label': 'Switch camera', onclick: () => camera.flip().catch(() => { hint.textContent = 'There’s only one camera here.'; camera.flip().catch(empty); }) }, icon('flip')));
+        h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Switch camera', onclick: () => camera.flip().catch(() => { hint.textContent = 'There’s only one camera here.'; camera.flip().catch(empty); }) }, icon('flip')));
     };
     const taken = () => {
       still.src = shot.data;
@@ -589,14 +597,14 @@ function game() {
       hint.textContent = '';
       keys.replaceChildren(
         h('button', { class: 'btn hot', type: 'button', onclick: () => session.send({ t: 'photo', by: by.id, data: shot.data }) }, 'Use this cover'),
-        h('button', { class: 'plain text', type: 'button', onclick: () => { shot.data = null; if (Camera.supported) open(); else empty(); } }, 'Retake'));
+        h('button', { class: 'btn', type: 'button', onclick: () => { shot.data = null; if (Camera.supported) open(); else empty(); } }, 'Retake'));
     };
     if (sent) {
       still.src = shot.data ?? '';
       frame.className = 'frame taken';
       frame.replaceChildren(shot.data ? still : icon('check'));
       keys.replaceChildren(h('p', { class: 'waiting' }, waitingText()));
-      if (isBoss()) keys.append(h('button', { class: 'plain text', type: 'button', onclick: () => session.send({ t: 'hurry' }) }, 'Vote now'));
+      if (isBoss()) keys.append(h('button', { class: 'btn', type: 'button', onclick: () => session.send({ t: 'hurry' }) }, 'Vote now'));
     } else { shot.data = null; empty(); }
     ui.stage.replaceChildren(
       h('div', { class: 'viewfinder' }, frame, ui.clock),
@@ -624,7 +632,7 @@ function game() {
     ui.stage.className = 'stage award';
     tint(era);
     ui.stage.replaceChildren(
-      h('div', { class: 'winners' }, names.length > 0 && picture(460, (p) => boom(p, ['#ffffff', '#f8fa19', INKS[era][0], ERAS[era].hex], 16, 34, 5)), order.filter((o) => o.won).map((o) => h('img', { src: photos.get(o.i) ?? '', alt: `${nameOf(o.id)}’s cover` }))), whole,
+      h('div', { class: 'winners' }, order.filter((o) => o.won).map((o) => h('img', { src: photos.get(o.i) ?? '', alt: `${nameOf(o.id)}’s cover` }))), whole,
       h('div', { class: 'facts' },
         h('p', { class: 'kicker' }, `${s.t}, ${s.a}, ${s.y}`),
         h('h2', {}, one ? `${list(names)} ${names.length > 1 ? 'win' : 'wins'} the cover shoot` : names.length ? `${list(names)} tie` : b.count ? 'Nobody voted' : 'No covers this time'),
@@ -633,7 +641,7 @@ function game() {
         h('div', { class: 'act' }, nextButton(), hearButton())));
     scene.reveal(era, one);
     deck.fx(names.length ? 'lit' : 'miss');
-    if (names.length) setTimeout(() => burst(ui.stage.querySelector('.winners'), 70), 100);
+    if (names.length) setTimeout(() => burst(ui.stage.querySelector('.winners'), 30), 100);
   }
 
   const onState = () => paintTrouble();
@@ -708,14 +716,14 @@ function over() {
       !solo && h('ol', { class: `ranks${sips ? ' with-sips' : ''}` }, ranked.map((p) => h('li', {}, h('span', { class: 'nm' }, ...(view.teams ? teamMark(p.k) : [p.name])), h('span', { class: 'pips' }, p.line.map((id) => h('i', { class: 'on', style: { '--c': ERAS[decadeOf(byId.get(id).y)].hex } }))), h('b', {}, p.line.length), sips && h('span', { class: 'drunk', role: 'img', 'aria-label': p.drunk === 1 ? '1 sip' : `${p.drunk} sips` }, icon('sip'), p.drunk)))),
       h('div', { class: 'act' },
         host ? h('button', { class: 'btn hot', type: 'button', onclick: () => { deck.unlock(); session.send({ t: 'again' }); if (view.mode !== 'together') session.send({ t: 'start' }); } }, solo ? 'Run again' : 'Play again') : h('p', { class: 'soon' }, 'Waiting for the host to start another.'),
-        h('button', { class: 'plain text', type: 'button', onclick: () => home() }, 'Back to the start'))),
+        h('button', { class: 'btn', type: 'button', onclick: () => home() }, 'Back to the start'))),
     box), 'dream', innerWidth < 720 ? 0.42 : 0.4);
   const line = new Line(box, () => {});
   line.set({ songs: star.line.map((id) => byId.get(id)), ghost: null, pickable: false });
   screen.frame = (dt) => line.draw(dt);
   screen.close = () => line.destroy();
   screen.update = () => {};
-  if (won) { deck.fx('lit'); setTimeout(() => burst(root.querySelector('.result h2'), 90), 150); }
+  if (won) { deck.fx('lit'); setTimeout(() => burst(root.querySelector('.result h2'), 40), 150); }
 }
 
 // ---------------------------------------------------------------- messages
@@ -803,7 +811,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 40), { passive: true });
+addEventListener('scroll', () => { document.body.classList.toggle('scrolled', scrollY > 40); screen?.settle?.(); }, { passive: true });
 
 let wide = innerWidth >= 720;
 addEventListener('resize', () => { const w = innerWidth >= 720; if (w !== wide) { wide = w; if (screen?.name === 'home') home(); } else screen?.settle?.(); });

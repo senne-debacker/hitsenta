@@ -1,7 +1,7 @@
-// The backdrop, printed in spray grain. Two places share one horizon: a dream of
-// coloured sky, cloud and a setting record for the first and last screens, and a
-// black stage with a glow on the floor while a game is on. On the reveal the
-// glow and the sky take the colour of the song's decade.
+// The backdrop. Two places share one horizon: a quiet dusk with a setting record
+// for the first and last screens, and a dark stage with a glow while a game is
+// on. On the reveal the glow takes the colour of the song's decade. Below the
+// horizon it stays plain and dark, because that is where the controls go.
 
 import { ERAS, INKS, rgb } from './palette.js';
 
@@ -21,96 +21,73 @@ float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
 // Integer hash: no visible pattern, however large the screen.
 float speck(uvec2 q){ q = q*1664525u+1013904223u; q.x += q.y*1664525u; q.y += q.x*1664525u; q ^= q>>16u; q.x += q.y*1664525u; q.y += q.x*1664525u; q ^= q>>16u; return float(q.x>>8u)/16777216.; }
 float gate;                       // this pixel's speck of grain
-vec3 spray(vec3 a, vec3 b, float t){ t = clamp(t,0.,1.); return mix(a, b, mix(t, step(gate,t), .8)); }
+vec3 spray(vec3 a, vec3 b, float t){ t = clamp(t,0.,1.); return mix(a, b, mix(t, step(gate,t), .16)); }
 
-vec3 dream(float i){ i = mod(i,6.);
-  return i<1. ? vec3(.06,.70,.66) : i<2. ? vec3(1.,.48,.10) : i<3. ? vec3(1.,.30,.45) : i<4. ? vec3(1.,.68,.10) : i<5. ? vec3(.78,.27,.90) : vec3(.40,.14,.88); }
-vec3 tone(float i){ i = mod(i,3.); return i<1. ? uEra : i<2. ? uEraLo : uEraHi; }
-
-vec3 bands(vec2 p){
-  vec2 q = p + .24*vec2(noise(p*1.5+vec2(uTime*.03,2.)), noise(p*1.3+vec2(7.,-uTime*.024)));
-  float s = q.y*3.6 - q.x*.75 + .42*sin(q.x*3.1+uTime*.05) + .8*noise(q*1.7+3.);
-  float i = floor(s), f = fract(s);
-  vec3 a = spray(mix(dream(i),tone(i),uEraMix), mix(dream(i+2.),tone(i+1.),uEraMix), pow(f,1.5));
-  vec3 b = mix(dream(i+1.),tone(i+1.),uEraMix);
-  return mix(a, b, smoothstep(1.-fwidth(s)*1.2, 1., f));
+// The sky from the horizon (0) up to the night (1), or the same in a decade's inks.
+vec3 sky(float t){
+  vec3 a = mix(vec3(1.,.60,.30), uEra, uEraMix), b = mix(vec3(.93,.30,.53), mix(uEra,uEraLo,.6), uEraMix);
+  vec3 c = mix(vec3(.36,.12,.56), uEraLo*.55, uEraMix), d = vec3(.027,.016,.059);
+  t = clamp(t,0.,1.);
+  return t<.3 ? mix(a,b,t/.3) : t<.62 ? mix(b,c,(t-.3)/.32) : mix(c,d,(t-.62)/.38);
+}
+// Broad, slow waves: each step is a flat tone, only a shade from the next.
+vec3 waves(vec2 p, float height){
+  float v = p.y/height + .16*(noise(vec2(p.x*1.1+uTime*.012,p.y*1.6+3.))-.5) + .05*sin(p.x*1.7+1.);
+  float s = v*6., i = floor(s), f = fract(s);
+  return mix(sky(v), sky((i+smoothstep(.0,1.,f))/6.), .85);
 }
 
 // How deep inside the cloud bank a point is; negative is open sky.
-float cloud(vec2 p, float w, float seed, float lift){
+float cloud(vec2 p, float w){
   float id = floor(p.x/w), m = -1.;
   for(int k=-1;k<=1;k++){
-    float n = id+float(k), h = hash(vec2(n,seed)), x = (n+.2+.6*hash(vec2(seed,n)))*w;
-    float side = smoothstep(.18,.95,abs(x)/(uRes.x/uRes.y*.5));
-    float r = w*(.55+.5*h);
-    m = max(m, r - length((p-vec2(x, lift*side-.4*r))*vec2(1.,1.05)));
+    float n = id+float(k), h = hash(vec2(n,3.)), x = (n+.2+.6*hash(vec2(3.,n)))*w;
+    float side = smoothstep(.3,1.,abs(x)/(uRes.x/uRes.y*.5)), r = w*(.5+.4*h);
+    m = max(m, r - length((p-vec2(x, .13*side-.55*r))*vec2(1.,1.1)));
   }
   return m;
 }
-
-float blob(vec2 p, vec2 c, float r){ return length(p-c)-r; }
-float blend(float a, float b, float k){ float h = clamp(.5+.5*(b-a)/k,0.,1.); return mix(b,a,h)-k*h*(1.-h); }
 
 void main(){
   vec2 uv = gl_FragCoord.xy/uRes; float asp = uRes.x/uRes.y, px = 1./uRes.y;
   gate = speck(uvec2(gl_FragCoord.xy/uCell));
   vec2 p = vec2((uv.x-.5)*asp, uv.y-uHorizon);
-  float up = max(p.y,0.), down = max(-p.y,0.), slim = min(1.,asp*.9);
-  vec3 night = vec3(.020,.008,.034), col = night;
+  float down = max(-p.y,0.), slim = min(1.,asp*.9);
+  vec3 night = vec3(.027,.016,.059), col = night;
+  vec3 haze = mix(vec3(.42,.16,.62), uEra*.75, uEraMix);
+  vec2 g = p*vec2(1.5/max(asp,.8),1.);
 
   if(p.y>=0.){
-    // small flat confetti in the dark
-    vec2 gr = p*5.2, c = floor(gr); float r = hash(c+9.);
-    float d = length(fract(gr)-.5-(vec2(hash(c),hash(c+3.))-.5)*.7);
-    vec3 fleck = r>.95 ? vec3(.97,.98,.10) : r>.9 ? vec3(1.) : r>.86 ? vec3(1.,.26,.7) : vec3(.06,.82,.8);
-    if(r>.82) col = mix(col, fleck, smoothstep(.018+.02*hash(c+5.), .010, d));
-
-    float top = uRise*(.82+.36*noise(vec2(p.x*1.9+4.,uTime*.04)));
-    if(uRise>.01) col = spray(col, bands(p), smoothstep(top, top*.42, p.y));
-    float glow = exp(-dot(p*vec2(.95/max(asp,.8)*1.5,2.9-uBass*.7),p*vec2(.95/max(asp,.8)*1.5,2.9-uBass*.7))*3.2)*uGlow;
-    col = spray(col, mix(vec3(.86,.25,.66), uEra, uEraMix), glow);
+    vec2 gr = p*6.; vec2 c = floor(gr); float r = hash(c+9.);
+    float star = r>.9 ? smoothstep(.014,.006,length(fract(gr)-.5-(vec2(hash(c),hash(c+3.))-.5)*.7)) : 0.;
+    if(uRise>.01) col = spray(col, waves(p,uRise), smoothstep(uRise*1.05, uRise*.6, p.y));
+    col = mix(col, vec3(.8,.76,.95), star*.6*smoothstep(uRise*.6,uRise*1.1,p.y+.02));
+    col = spray(col, haze, exp(-dot(g*vec2(1.,2.4-uBass*.4),g*vec2(1.,2.4-uBass*.4))*4.)*uGlow);
 
     // the setting record
     float R = .165*slim; vec2 sp = p - vec2(0., -(1.-uDream)*R*1.2);
     float q = length(sp);
-    col = spray(col, vec3(1.,.95,.98), exp(-max(q-R,0.)*13./slim)*.75*uDream*step(R,q));
-    vec3 sun = spray(vec3(1.,.28,.62), vec3(1.,.74,.10), smoothstep(.15,1.,sp.y/R));
-    float groove = smoothstep(.06,.0,abs(fract(q*62./slim)-.5)-.06)*step(R*.34,q);
-    sun = mix(sun, sun*vec3(.86,.5,.72), groove*.55);
-    sun = mix(sun, vec3(1.,.97,.72), smoothstep(px,-px,q-R*.34));
-    sun = mix(sun, vec3(.20,.04,.42), smoothstep(px,-px,q-R*.11));
+    col = mix(col, vec3(1.,.84,.66), exp(-max(q-R,0.)*11./slim)*.4*uDream*step(R,q));
+    vec3 sun = mix(vec3(1.,.42,.50), vec3(1.,.83,.38), smoothstep(.0,1.,sp.y/R));
+    sun *= 1.-.09*smoothstep(.12,.0,abs(fract(q*48./slim)-.5)-.04)*step(R*.36,q);
+    sun = mix(sun, vec3(1.,.95,.80), smoothstep(px,-px,q-R*.36));
+    sun = mix(sun, vec3(.45,.13,.42), smoothstep(px,-px,q-R*.10));
     col = mix(col, sun, smoothstep(px*1.2,-px*1.2,q-R)*step(.002,uDream));
 
     if(uDream>.01){
-      float a = cloud(p-vec2(uTime*.002,0.), .17, 3., .20*uDream), b = cloud(p+vec2(uTime*.003,0.), .115, 11., .075*uDream);
-      col = mix(col, spray(vec3(1.), vec3(1.,.62,.60), smoothstep(.02,.17,a+.03*p.x)), smoothstep(0.,px*2.,a)*uDream);
-      col = mix(col, spray(vec3(1.,.99,.94), vec3(1.,.78,.22), smoothstep(.01,.12,b)), smoothstep(0.,px*2.,b)*uDream);
+      float k = min(1.,asp*.72), a = cloud(p/k-vec2(uTime*.0016,0.), .2)*k;
+      vec3 puff = spray(vec3(1.,.72,.66), vec3(.80,.30,.55), smoothstep(-.01,.12,a));
+      col = mix(col, mix(puff, vec3(.62,.22,.58), smoothstep(.10,.0,p.y)*.6), smoothstep(0.,px*2.,a)*uDream);
     }
   } else {
-    float z = .17/(down+.0016), row = z*1.5+uScroll, f = fract(row), fw = fwidth(row);
-    vec3 violet = mix(vec3(.36,.08,.90), uEraLo*.8+uEra*.1, uEraMix*.7);
-    vec3 step_ = spray(violet, night*.6, smoothstep(.08,.9,f));
-    col = mix(step_, violet*.62, smoothstep(.25,.7,fw));
-    float x = p.x*z*1.35, xw = fwidth(x), l = abs(fract(x-.5)-.5)/xw;
-    float line = (1.-smoothstep(.5,1.5,l)) + exp(-l*.28)*.28;
-    col = mix(col, vec3(1.,.93,1.), line*(.85-.5*smoothstep(.2,.7,xw)));
-    col *= uFloor*(1.-.55*smoothstep(.08,.55,down));
-    col = spray(col, bands(vec2(p.x,down*1.4)), exp(-down*26.)*.55*uDream);
-    float glow = exp(-dot(p*vec2(.9/max(asp,.8)*1.5,4.2),p*vec2(.9/max(asp,.8)*1.5,4.2))*3.)*uGlow*.55;
-    col = spray(col, mix(vec3(.86,.25,.66), uEra, uEraMix), glow);
+    float z = .17/(down+.0016);
+    vec2 f = vec2(p.x*z*1.1, z*1.2+uScroll), fw = fwidth(f), l = abs(fract(f-.5)-.5)/fw;
+    vec2 thin = (1.-smoothstep(vec2(.4),vec2(1.4),l))*(1.-smoothstep(.15,.6,fw));
+    vec3 tone = mix(vec3(.46,.30,.86), uEra*.8+.1, uEraMix*.8);
+    col = spray(col, mix(vec3(.50,.17,.50),haze,max(uEraMix,1.-uDream)), exp(-down*(10.+uDream*12.))*(.55*uDream+.42*uGlow)*exp(-g.x*g.x*(1.6-uDream)));
+    col = mix(col, tone, max(thin.x,thin.y)*uFloor*exp(-down*6.));
   }
-  col = mix(col, vec3(1.,.95,1.), exp(-abs(p.y)*uRes.y*.42)*(.35+.65*uDream));
-
-  // dark hills in the corners, lit along the edge
-  if(uDream>.01){
-    vec2 h = vec2(asp*.5-abs(p.x), uv.y); float s = step(0.,p.x)*.06, k = slim;
-    float m = blend(blob(h,vec2(-.02,.05),(.22+s)*k), blob(h,vec2(.15,-.07),.17*k), .09);
-    m = blend(m, blob(h,vec2(-.07,.30+s),.15*k), .08) + (1.-uDream)*.4;
-    vec3 lit = spray(vec3(.46,.12,.95), vec3(.05,.72,.68), noise(h*7.+s*40.)*1.3-.15);
-    vec3 hill = spray(lit, night*.5, smoothstep(.0,.085*k,-m));
-    col = spray(col, vec3(.93,.85,1.), exp(-max(m,0.)*44.)*.5*step(0.,m));
-    col = mix(col, hill, smoothstep(px,-px,m));
-  }
+  col = mix(col, mix(vec3(1.,.86,.80),haze+.25,max(uEraMix,1.-uDream)), exp(-abs(p.y)*uRes.y*.5)*(.25+.5*uDream));
   o = vec4(col,1.);
 }`;
 
@@ -157,17 +134,20 @@ export class Scene {
   /** dream: first and last screens. stage: rooms and setup. secret: a song is playing. */
   set(mode, horizon) {
     const look = {
-      dream: { dream: 1, rise: 0.46, glow: 0, eraMix: 0, floor: 1 },
-      stage: { dream: 0, rise: 0, glow: 0.95, eraMix: 0, floor: 0.62 },
-      secret: { dream: 0, rise: 0, glow: 0.8, eraMix: 0, floor: 0.5 },
+      dream: { dream: 1, rise: 0.5, glow: 0, eraMix: 0, floor: 0.4 },
+      stage: { dream: 0, rise: 0, glow: 0.35, eraMix: 0, floor: 0.22 },
+      secret: { dream: 0, rise: 0, glow: 0.75, eraMix: 0, floor: 0.45 },
     }[mode];
     Object.assign(this.to, look, horizon && { horizon });
   }
 
+  /** Keep the horizon exactly on a spot of the page, also while it scrolls. */
+  pin(horizon) { this.to.horizon = this.now.horizon = horizon; }
+
   /** The decade floods in; less of it if you missed. */
   reveal(era, strong) {
     this.era = era;
-    Object.assign(this.to, { dream: 0, rise: strong ? 0.2 : 0.07, glow: strong ? 1 : 0.7, eraMix: 1, floor: 0.55 });
+    Object.assign(this.to, { dream: 0, rise: 0, glow: strong ? 1.1 : 0.45, eraMix: 1, floor: 0.4 });
   }
 
   draw(dt, levels) {

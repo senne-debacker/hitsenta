@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>HITSENTA: the music timeline game</title>
 <meta name="description" content="Hear a song, find its place in time. Play online, with friends, in teams, at a party or on your own.">
-<meta name="theme-color" content="#050209">
+<meta name="theme-color" content="#07040f">
 <meta property="og:title" content="HITSENTA">
 <meta property="og:description" content="Hear a song. Find its place in time.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.mzstatic.com; media-src 'self' blob:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com https://itunes.apple.com https://*.itunes.apple.com; frame-src https://www.youtube-nocookie.com https://embed.music.apple.com; base-uri 'none'; form-action 'self'">
@@ -21,7 +21,8 @@
 <canvas id="sparks" aria-hidden="true"></canvas>
 
 <dialog id="help" aria-labelledby="help-title">
-  <h2 id="help-title" tabindex="-1" autofocus>How to play</h2>
+  <header><h2 id="help-title" tabindex="-1" autofocus>How to play</h2>
+  <button class="iconbtn" type="button" data-close aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button></header>
   <p>A song plays, but you aren’t told what it is. Your line shows songs you’ve already lit, oldest to newest. Tap the gap where the new one belongs and lock it in.</p>
   <p>Right place, and it joins your line. Wrong place, and it’s gone. The first to fill their line wins. A song’s year is when that recording first came out, on a single or an album.</p>
   <h3>Sparks</h3>

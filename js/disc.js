@@ -1,7 +1,7 @@
-// The mystery track: a compact disc that turns while the song plays. Spikes of
-// all eight colours jump with the music, so they give nothing away, and the
-// white rim runs down with the clock.
-import { ERAS, INK, LEMON } from './palette.js';
+// The mystery track: a compact disc that turns while the song plays. The spikes
+// jump with the music and keep one neutral colour, so they give nothing away.
+// The white rim runs down with the clock.
+import { INK, LEMON } from './palette.js';
 import { density, disc } from './print.js';
 
 const TAU = Math.PI * 2, SPIKES = 32;
@@ -29,18 +29,17 @@ export class Disc {
     g.translate(size / 2, size / 2);
     const R = size * 0.32 * (1 + this.beat * 0.045), rim = size * 0.026;
 
-    // spikes: four rounds of the eight decades
     const base = R + rim * 1.1, slice = TAU / SPIKES;
-    g.save(); g.rotate(-this.turn * 0.35);
+    g.save(); g.rotate(-this.turn * 0.35); g.fillStyle = '#b9a4ff';
     for (let i = 0; i < SPIKES; i++) {
       const to = still ? 0.3 : 0.12 + levels[(i * 3) % 8] * 0.95;
       this.push[i] += (to - this.push[i]) * Math.min(1, dt * 16);
-      const tip = base + size * 0.135 * Math.min(1, this.push[i]), a = i * slice;
+      const tip = base + size * 0.105 * Math.min(1, this.push[i]), a = i * slice;
       g.beginPath();
       g.moveTo(Math.cos(a - slice * 0.5) * base * 0.94, Math.sin(a - slice * 0.5) * base * 0.94);
       g.lineTo(Math.cos(a) * tip, Math.sin(a) * tip);
       g.lineTo(Math.cos(a + slice * 0.5) * base * 0.94, Math.sin(a + slice * 0.5) * base * 0.94);
-      g.closePath(); g.fillStyle = ERAS[i % 8].hex; g.fill();
+      g.closePath(); g.fill();
     }
     g.restore();
 

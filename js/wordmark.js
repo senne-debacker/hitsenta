@@ -1,5 +1,5 @@
 // The logo. HITSENTA has eight letters and the game has eight decades, so each
-// letter wears its decade's colour and throws a side in the next one along.
+// letter wears its decade's colour. They all share one dark side.
 import { ERAS, INKS } from './palette.js';
 import { Pen, circle } from './print.js';
 
@@ -13,16 +13,16 @@ const LETTERS = {
   N: [156, [{ d: 'M0 0H52L104 98V0H156V200H104L52 102V200H0Z' }]],
   A: [176, [{ d: 'M60 0H116L176 200H120L110 162H66L56 200H0Z', cut: circle(88, 102, 18) }]],
 };
-const GAP = 15, SIDE = 15, PAD = 4;
+const GAP = 15, SIDE = 12, PAD = 4;
 
 function letter(ch, era, px) {
   const [w, parts] = LETTERS[ch], p = new Pen(w + SIDE + PAD * 2, 200 + SIDE + PAD * 2, px);
   p.g.translate(PAD, PAD);
-  const side = era < 7 ? ERAS[era + 1].hex : ERAS[0].hex, box = [-PAD, -PAD, w + PAD * 2, 200 + PAD * 2];
+  const side = '#2a1160', box = [-PAD, -PAD, w + PAD * 2, 200 + PAD * 2];
   for (const part of parts) {
     const path = new Path2D(part.d);
     for (let s = SIDE; s > 0; s -= 0.75) { p.g.save(); p.g.translate(s, s); p.fill(path, side, { width: part.width }); p.g.restore(); }
-    p.fill(path, { stops: [[0, INKS[era][0]], [0.42, ERAS[era].hex], [1, INKS[era][1]]], angle: 68, ...(era % 2 ? { dots: 5, grain: 0.85 } : { grain: 0.85 }) }, { box, width: part.width });
+    p.fill(path, { stops: [[0, INKS[era][0]], [0.42, ERAS[era].hex], [1, INKS[era][1]]], angle: 68, grain: 0.7 }, { box, width: part.width });
     if (part.cut) p.fill(part.cut, '#0b0418');
   }
   return p.canvas;

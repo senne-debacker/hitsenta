@@ -17,6 +17,7 @@ export const density = () => Math.min(2, Math.max(1.5, devicePixelRatio || 1));
  *   dots    halftone dot size in pixels; leave out for grain
  */
 export function ink(w, h, { stops, angle = 90, from = null, grain = 0.8, dots = 0 }) {
+  grain *= 0.5;   // one dial for how loud the texture is, everywhere
   const c = sheet(w, h), g = c.getContext('2d'), W = c.width, H = c.height;
   const img = g.createImageData(W, H), px = img.data;
   const list = stops.map((s, i) => (Array.isArray(s) ? { t: s[0], c: hex(s[1]) } : { t: i / Math.max(1, stops.length - 1), c: hex(s) }));
@@ -123,20 +124,7 @@ export function spikes(n, inner, wobble = 0.16, seed = 1) {
 }
 export const burst = (p, stops, n = 11, inner = 27, seed = 1) => p.fill(spikes(n, inner, 0.2, seed), { stops, from: [0.42, 0.45, 0.56], grain: 0.8 }, { box: [-50, -50, 100, 100] });
 
-export const cube = (p, a = '#ff43b4', b = '#0fd0cb') => {
-  p.fill('M-40 -30L-8 -42L-18 34L-48 26Z', '#ffffff');
-  p.fill('M-8 -42L42 -22L32 44L-18 34Z', { stops: [a, b], angle: 60, grain: 0.75 }, { box: [-18, -42, 60, 86] });
-  p.fill('M-48 26L-18 34L32 44L4 36Z', '#2a12a0');
-};
 export const arrow = (p, face, side) => { p.fill('M-34 -32L34 6L-34 44V30L12 6L-34 -18Z', side).fill('M-34 -40L34 -2L-34 36Z', face); };
-
-/** A soap bubble: thin, see-through, with a glint. */
-export const bubble = (p) => {
-  p.fill(circle(0, 0, 46), 'rgb(255 255 255 / .16)');
-  p.fill(circle(0, 0, 45), { stops: ['#0fd0cb', '#ff8fd0', '#ffffff', '#a45cff'], angle: 35, grain: 0.5 }, { box: [-50, -50, 100, 100], width: 4 });
-  p.fill('M-33 8A34 34 0 0 1 -8 -33', { stops: ['#ffffff', '#ff8fd0'], grain: 0.4 }, { box: [-50, -50, 100, 100], width: 5 });
-  p.at(20, 20, 0.3, 0, (q) => star(q));
-};
 
 /** A pit with notes flying out of it. */
 export const pit = (p) => {
@@ -192,30 +180,15 @@ export function picture(size, draw, room = 104, tall = room) {
 
 export const eraRecord = (i, size, hole = '') => picture(size, (p) => record(p, { a: ERAS[i].hex, b: INKS[i][1], label: ['#ffffff', INKS[i][0]], dots: Math.max(2.6, size / 34), hole }));
 
-/** The art on the four sleeves on the first screen. */
-export const SLEEVES = {
+/** One emblem for each way to play. */
+export const EMBLEMS = {
   quick: (p) => {
-    p.fill('M-80 -60H80V60H-80Z', { stops: [LEMON, '#ffb400', '#ff7a1c'], angle: 75, grain: 0.75 }, { box: [-80, -60, 160, 120] });
-    p.at(-58, 2, 0.62, 0, (q) => arrow(q, '#ffffff', '#ff43b4')); p.at(-34, 2, 0.62, 0, (q) => arrow(q, '#2f5bff', INK));
-    p.at(58, 2, [-0.62, 0.62], 0, (q) => arrow(q, '#0fd0cb', '#5a1fd0')); p.at(34, 2, [-0.62, 0.62], 0, (q) => arrow(q, '#ff3d4f', INK));
-    p.at(0, 0, 0.34, 0, (q) => star(q)); p.at(62, 44, 0.14, 0, (q) => star(q)); p.at(-62, 42, 0.1, 0, (q) => star(q));
+    p.at(-36, 0, 0.74, 0, (q) => arrow(q, '#3f7dff', '#241a80')); p.at(36, 0, [-0.74, 0.74], 0, (q) => arrow(q, '#ff43b4', '#7d1a86'));
+    p.at(0, -1, 0.3, 0, (q) => star(q));
   },
-  friends: (p) => {
-    p.fill('M-80 -60H80V60H-80Z', { stops: ['#1a2fd8', '#0fa8e8', '#0fd0cb'], angle: 80, grain: 0.8 }, { box: [-80, -60, 160, 120] });
-    p.at(0, 12, 1.16, 0, pit);
-    p.at(58, -34, 0.24, 0, (q) => star(q)); p.fill(circle(-58, -36, 5), LEMON).fill(circle(-64, 4, 2.6), '#ffffff').fill(circle(62, 2, 3), '#ff43b4');
-  },
-  teams: (p) => {
-    p.fill('M-80 -60H80V60H-80Z', { stops: ['#a45cff', '#5a1fd0', '#1c0a66'], angle: 100, grain: 0.8 }, { box: [-80, -60, 160, 120] });
-    p.at(-44, 6, [-0.86, 0.86], 8, speaker); p.at(44, 6, 0.86, -8, speaker);
-    p.at(0, 0, 0.36, 0, (q) => burst(q, ['#ffffff', LEMON, '#ff43b4'], 9, 22, 4));
-  },
-  party: (p) => {
-    p.fill('M-80 -60H80V60H-80Z', { stops: ['#ff43b4', '#ff3d4f', '#ff7a1c'], angle: 110, dots: 5, grain: 0.6 }, { box: [-80, -60, 160, 120] });
-    p.at(0, 4, 1.12, 8, (q) => burst(q, ['#ffffff', LEMON, '#0fd0cb'], 12, 29, 2));
-    p.at(0, 4, 0.5, -14, (q) => record(q, { a: '#1a2fd8', b: '#0fd0cb', dots: 3, hole: INK }));
-    p.at(-60, -36, 0.3, 14, cube); p.at(60, 36, 0.28, 0, (q) => star(q)); p.fill(circle(58, -40, 4), '#ffffff').fill(circle(-62, 38, 5), LEMON);
-  },
+  friends: (p) => p.at(0, 0, 1.06, 0, pit),
+  teams: (p) => { p.at(-31, 0, 0.56, 0, speaker); p.at(31, 0, [-0.56, 0.56], 0, speaker); },
+  party: (p) => { p.at(0, 0, 0.92, 8, (q) => burst(q, [LEMON, LEMON, '#ff7a1c'], 12, 31, 2)); p.at(0, 0, 0.48, -14, (q) => record(q, { a: '#a45cff', b: '#3b1fd0', dots: 3, hole: INK })); },
 };
 
 /** Put the small repeating pictures where the stylesheet can use them. */
@@ -223,9 +196,6 @@ export function stock() {
   const set = (name, canvas) => canvas.toBlob((b) => { if (b) document.documentElement.style.setProperty(name, `url(${URL.createObjectURL(b)})`); });
   ERAS.forEach((_, i) => set(`--lp${i}`, eraRecord(i, 64, INK)));
   set('--cd', disc(200));
-  const dots = sheet(8, 8), g = dots.getContext('2d'); g.fillStyle = INK; for (const [x, y] of [[2, 2], [6, 6]]) { g.beginPath(); g.arc(x, y, 1.25, 0, 7); g.fill(); }
-  set('--dots', dots);
-  set('--spray', ink(640, 128, { stops: [LEMON, LEMON, '#ffb400'], angle: 62, grain: 0.75 }));
 }
 
 /** Ink for the big year on the reveal. */

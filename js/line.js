@@ -1,7 +1,7 @@
 // A player's line: a printed ribbon through every song they have placed, each
 // one a record in the colour of its decade. Runs left to right on wide screens, top to bottom on phones.
 
-import { ERAS, INK } from './palette.js';
+import { ERAS } from './palette.js';
 import { decadeOf } from './engine.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -19,8 +19,8 @@ export function curve(pts) {
   return d;
 }
 
-// Dark edge, colour, halftone.
-const LAYERS = [['edge', 30], ['fill', 20], ['dots', 20]];
+// Dark edge, then colour.
+const LAYERS = [['edge', 20], ['fill', 12]];
 
 let uid = 0;
 
@@ -35,10 +35,8 @@ export class Line {
     this.inner = el('div', 'line-inner');
     this.svg = svg('svg', { 'aria-hidden': 'true' });
     this.grad = svg('linearGradient', { id: this.id, gradientUnits: 'userSpaceOnUse' });
-    const tile = svg('pattern', { id: `${this.id}d`, width: 7, height: 7, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
-    tile.append(svg('circle', { cx: 3.5, cy: 3.5, r: 1.7, fill: INK }));
-    const defs = svg('defs'); defs.append(this.grad, tile);
-    this.paths = LAYERS.map(([cls, w]) => svg('path', { class: cls, 'stroke-width': w, stroke: cls === 'edge' ? INK : `url(#${this.id}${cls === 'dots' ? 'd' : ''})` }));
+    const defs = svg('defs'); defs.append(this.grad);
+    this.paths = LAYERS.map(([cls, w]) => svg('path', { class: cls, 'stroke-width': w, stroke: cls === 'edge' ? '#07040f' : `url(#${this.id})` }));
     this.svg.append(defs, ...this.paths);
     this.inner.append(this.svg);
     root.replaceChildren(this.inner);
