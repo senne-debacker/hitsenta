@@ -6,7 +6,7 @@ import { Ring } from './ring.js';
 import { Camera } from './camera.js';
 import { wordmark } from './wordmark.js';
 import { ERAS, UNLIT } from './palette.js';
-import { AUTO_COST, DIM_COST, FUSES, MAX_PLAYERS, SHOOT_SECONDS, VOTE_SECONDS, cleanName, decadeOf } from './engine.js';
+import { AUTO_COST, DIM_COST, FUSES, MAX_PLAYERS, SHOOT_SECONDS, TEAMS, VOTE_SECONDS, cleanName, decadeOf } from './engine.js';
 import { LocalSession } from './session.js';
 import { HostSession, betterRoom, cleanCode, joinByCode, quickMatch } from './net.js';
 
@@ -15,6 +15,8 @@ const deck = new Deck();
 const scene = new Scene(document.getElementById('scene'));
 const sparksCanvas = document.getElementById('sparks');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const MARKS = ['vinyl', 'cassette', 'radio', 'jukebox'];   // one per team; colour already means decade
+const list = (names) => new Intl.ListFormat('en').format(names);
 
 let songs = [], byId = new Map();
 let session = null, view = null, screen = null;
@@ -88,7 +90,7 @@ function home(message) {
   const small = innerWidth < 720;
   const main = h('main', { class: `home${invited ? ' invited' : ''}` },
     h('header', { class: 'corner' }, h('button', { class: 'plain text', type: 'button', onclick: help }, 'How to play'), soundControl()),
-    h('h1', {}, wordmark(small ? ['TRACK', 'LIGHT'] : ['TRACKLIGHT'])),
+    h('h1', {}, wordmark(small ? ['HIT', 'SENTA'] : ['HITSENTA'])),
     h('p', { class: 'tag' }, 'Hear a song. Find its place in time.'),
     h('div', { class: 'launch' },
       h('div', { class: 'who' }, h('label', { for: 'name' }, 'Playing as'), name),
@@ -97,8 +99,9 @@ function home(message) {
         h('button', { class: 'btn hot', type: 'submit' }, 'Join the room')),
       h('div', { class: 'modes' },
         h('button', { class: `btn${invited ? '' : ' hot'}`, type: 'button', onclick: go(online) }, h('b', {}, 'Quick match'), h('span', {}, 'Play whoever’s online')),
-        h('button', { class: 'btn', type: 'button', onclick: go(() => hostRoom(false)) }, h('b', {}, 'Play with friends'), h('span', {}, 'Make a room, send the link')),
-        h('button', { class: 'btn', type: 'button', onclick: go(() => hostRoom(true)) }, h('b', {}, 'Party mode'), h('span', {}, 'Floor-fillers and photo rounds'))),
+        h('button', { class: 'btn', type: 'button', onclick: go(() => hostRoom()) }, h('b', {}, 'Play with friends'), h('span', {}, 'Make a room, send the link')),
+        h('button', { class: 'btn', type: 'button', onclick: go(() => hostRoom({ teams: 2 })) }, h('b', {}, 'Team mode'), h('span', {}, 'Share a line, beat the others')),
+        h('button', { class: 'btn', type: 'button', onclick: go(() => hostRoom({ party: true, goal: 10, seconds: 45 })) }, h('b', {}, 'Party mode'), h('span', {}, 'Floor-fillers and photo rounds'))),
       h('div', { class: 'more' },
         h('button', { class: 'plain text', type: 'button', onclick: go(solo) }, 'Solo run', store.best ? h('small', {}, `best ${store.best}`) : null),
         h('button', { class: 'plain text', type: 'button', onclick: go(passSetup) }, 'Share one device'),
@@ -132,7 +135,7 @@ async function connect(text, make) {
 }
 
 const online = () => connect('Looking for players…', (on) => quickMatch({ songs, name: store.name }, on));
-const hostRoom = (party) => connect('Opening your room…', (on) => new HostSession({ songs, name: store.name, settings: { party, ...(party && { goal: 10, seconds: 45 }) } }).open(on));
+const hostRoom = (settings = {}) => connect('Opening your room…', (on) => new HostSession({ songs, name: store.name, settings }).open(on));
 const joinRoom = (code) => connect(`Joining room ${code}…`, (on) => joinByCode(code, store.name).open(on));
 
 function local(mode, names, settings) {
@@ -143,27 +146,42 @@ function local(mode, names, settings) {
 }
 const solo = () => local('solo', [store.name], {});
 
+const teamMark = (k) => [icon(MARKS[k]), TEAMS[k]];
+
 function passSetup() {
-  const settings = { goal: 7, seconds: 0, party: false, decades: ERAS.map((_, i) => i) };
-  const list = h('ol', { class: 'names' });
+  const settings = { goal: 7, seconds: 0, party: false, sips: false, teams: 0, decades: ERAS.map((_, i) => i) };
+  const names = h('ol', { class: 'names' });
+  const seat = new Map();   // row -> team
+  const badge = (row) => {
+    const b = row.querySelector('.team');
+    b.hidden = !settings.teams;
+    if (!settings.teams) return;
+    if (!(seat.get(row) < settings.teams)) seat.set(row, [...names.children].indexOf(row) % settings.teams);
+    b.replaceChildren(...teamMark(seat.get(row)));
+    b.setAttribute('aria-label', `On Team ${TEAMS[seat.get(row)]}. Change team`);
+  };
   const field = (value = '') => {
-    const row = h('li', {}, h('input', { maxlength: '16', placeholder: `Player ${list.children.length + 1}`, value, 'aria-label': 'Player name' }),
-      h('button', { class: 'plain', type: 'button', 'aria-label': 'Remove player', onclick: () => { if (list.children.length > 2) row.remove(); } }, icon('cross')));
-    list.append(row);
+    const row = h('li', {}, h('input', { maxlength: '16', placeholder: `Player ${names.children.length + 1}`, value, 'aria-label': 'Player name' }),
+      h('button', { class: 'team', type: 'button', onclick: () => { seat.set(row, (seat.get(row) + 1) % settings.teams); badge(row); } }),
+      h('button', { class: 'plain', type: 'button', 'aria-label': 'Remove player', onclick: () => { if (names.children.length > 2) row.remove(); } }, icon('cross')));
+    names.append(row);
+    badge(row);
     return row;
   };
   field(store.name); field();
   const panel = h('div', { class: 'settings' });
-  const paint = () => panel.replaceChildren(...settingRows(settings, true, (patch) => { Object.assign(settings, patch); paint(); }, 'turns'));
+  const paint = () => { panel.replaceChildren(...settingRows(settings, true, (patch) => { Object.assign(settings, patch); paint(); }, 'turns')); [...names.children].forEach(badge); };
   paint();
   show('setup', h('main', { class: 'lobby' },
     topbar(),
-    h('section', { class: 'lobby-a' }, h('h2', {}, 'Who’s playing?'), list,
-      h('button', { class: 'plain text', type: 'button', onclick: () => { if (list.children.length < MAX_PLAYERS) field().querySelector('input').focus(); } }, 'Add a player')),
+    h('section', { class: 'lobby-a' }, h('h2', {}, 'Who’s playing?'), names,
+      h('button', { class: 'plain text', type: 'button', onclick: () => { if (names.children.length < MAX_PLAYERS) field().querySelector('input').focus(); } }, 'Add a player')),
     h('section', { class: 'lobby-b' }, panel,
       h('button', { class: 'btn hot wide', type: 'button', onclick: () => {
+        const rows = [...names.children].map((row, n) => ({ name: row.querySelector('input').value.trim() || `Player ${n + 1}`, team: seat.get(row) }));
+        if (settings.teams && new Set(rows.map((r) => r.team)).size < 2) { toast('Put someone on a second team first.'); return; }
         deck.unlock();
-        local('turns', [...list.querySelectorAll('input')].map((i, n) => i.value.trim() || `Player ${n + 1}`), settings);
+        local('turns', rows, settings);
       } }, 'Start playing'))), 0.62);
 }
 
@@ -178,7 +196,11 @@ function settingRows(s, editable, change, mode) {
     hint && h('p', {}, hint));
   return [
     !view?.isPublic && choice('Game', 'party', [[false, 'Classic'], [true, 'Party']],
-      s.party ? `Party songs only, plus a cover shoot every ${mode === 'turns' ? 'two laps' : 'third round'}: everyone photographs an album cover for the song, and the best one wins it.` : null),
+      s.party ? `Party songs only, plus a cover shoot every ${mode === 'turns' ? 'two laps' : 'third round'}: ${mode === 'turns' && s.teams ? 'each team' : 'everyone'} photographs an album cover for the song, and the best one wins it.` : null),
+    !view?.isPublic && s.party && choice('Sips', 'sips', [[false, 'Off'], [true, 'On']],
+      s.sips ? `Miss and ${s.teams ? 'your team takes' : 'you take'} a sip. Get it right and you hand one out${mode === 'turns' ? '' : ', or two if nobody else did'}. Any drink counts.` : null),
+    !view?.isPublic && choice('Teams', 'teams', [[0, 'Off'], [2, '2'], [3, '3'], [4, '4']],
+      s.teams ? (mode === 'turns' ? 'Each team shares one line and takes turns with the device.' : 'Each team shares one line. Everyone can guess and point, and a new captain locks in each round.') : null),
     choice('Songs to win', 'goal', [[5, '5'], [7, '7'], [10, '10'], [15, '15']]),
     choice('Time per song', 'seconds', [...(mode === 'turns' ? [[0, 'No limit']] : []), [20, '20s'], [30, '30s'], [45, '45s'], [60, '60s']]),
     mode !== 'turns' && choice('Music plays on', 'sound', [['all', 'Every device'], ['host', 'Host only']]),
@@ -204,7 +226,7 @@ function lobby() {
 
   const link = () => `${location.origin}${location.pathname}?room=${view.code}`;
   const share = async () => {
-    const data = { title: 'Tracklight', text: `Join my Tracklight room: ${view.code}`, url: link() };
+    const data = { title: 'HITSENTA', text: `Join my HITSENTA room: ${view.code}`, url: link() };
     if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share(data); } catch {} return; }
     try { await navigator.clipboard.writeText(link()); toast('Invite link copied.'); }
     catch { prompt('Copy this link:', link()); }
@@ -216,16 +238,26 @@ function lobby() {
       ? [h('h2', {}, 'Quick match'), h('p', { class: 'starting' }, n < 2 ? 'Waiting for another player. The first one to show up starts the clock.' : `Starting in ${Math.max(0, Math.ceil((startAt - performance.now()) / 1000))}`)]
       : [h('p', { class: 'kicker' }, 'Room code'), h('h2', { class: 'code' }, view.code),
         h('button', { class: 'btn slim', type: 'button', onclick: share }, icon('link'), 'Copy invite link')]));
-    people.replaceChildren(...view.players.map((p) => h('li', { class: p.online ? '' : 'away' },
+    const person = (p) => h('li', { class: p.online ? '' : 'away' },
       h('span', { class: 'nm' }, p.name), p.bot && icon('robot'),
       h('small', {}, [p.id === view.host && 'host', p.id === session?.me && 'you'].filter(Boolean).join(', ')),
-      host && p.id !== session.me && h('button', { class: 'plain', type: 'button', 'aria-label': `Remove ${p.name}`, onclick: () => session.send({ t: 'kick', id: p.id }) }, icon('cross')))),
-    host && n < MAX_PLAYERS ? h('li', { class: 'add' }, h('button', { class: 'plain text', type: 'button', onclick: () => session.send({ t: 'bot' }) }, 'Add a robot')) : '');
+      host && view.teams && h('button', { class: 'plain', type: 'button', 'aria-label': `Move ${p.name} to Team ${TEAMS[(p.team + 1) % view.teams.length]}`, onclick: () => session.send({ t: 'team', id: p.id, team: (p.team + 1) % view.teams.length }) }, icon('swap')),
+      host && p.id !== session.me && h('button', { class: 'plain', type: 'button', 'aria-label': `Remove ${p.name}`, onclick: () => session.send({ t: 'kick', id: p.id }) }, icon('cross')));
+    const mine = view.players.find((p) => p.id === session?.me)?.team;
+    people.replaceChildren(...(view.teams
+      ? view.teams.flatMap((t) => [
+        h('li', { class: 'team-head' }, h('b', {}, ...teamMark(t.k)), t.k !== mine && h('button', { class: 'plain text', type: 'button', onclick: () => session.send({ t: 'team', team: t.k }) }, 'Join')),
+        ...(t.members.length ? view.players.filter((p) => p.team === t.k).map(person) : [h('li', { class: 'empty' }, 'Nobody yet')])])
+      : view.players.map(person)),
+    host ? h('li', { class: 'add' },
+      n < MAX_PLAYERS && h('button', { class: 'plain text', type: 'button', onclick: () => session.send({ t: 'bot' }) }, 'Add a robot'),
+      view.teams && n > 2 && h('button', { class: 'plain text', type: 'button', onclick: () => session.send({ t: 'shuffle' }) }, 'Shuffle the teams')) : '');
     panel.replaceChildren(...settingRows(view.settings, host, (settings) => session.send({ t: 'settings', settings }), 'together'));
     const humans = view.players.filter((p) => !p.bot).length;
+    const crews = view.teams ? view.teams.filter((t) => t.members.length).length : n;
     actions.replaceChildren(...(host
-      ? [h('button', { class: 'btn hot wide', type: 'button', disabled: n < 2, onclick: () => session.send({ t: 'start' }) }, 'Start the game'),
-        h('p', {}, n < 2 ? 'You need at least two players. Robots count.' : view.settings.party && humans < 3 ? 'Cover shoots are best with three or more people, so there’s a vote to win.' : '')]
+      ? [h('button', { class: 'btn hot wide', type: 'button', disabled: crews < 2, onclick: () => session.send({ t: 'start' }) }, 'Start the game'),
+        h('p', {}, n < 2 ? 'You need at least two players. Robots count.' : crews < 2 ? 'Put someone on a second team to start.' : view.settings.party && humans < 3 ? 'Cover shoots are best with three or more people, so there’s a vote to win.' : '')]
       : [h('p', { class: 'starting' }, view.isPublic ? '' : 'Waiting for the host to start.')]));
   };
   screen.frame = () => {
@@ -247,7 +279,13 @@ function lobby() {
 // ---------------------------------------------------------------- the game
 
 const song = () => byId.get(view.track);
-const meNow = () => view.players.find((p) => p.id === view.you);
+// Whatever owns a line: every player, or every team when teams are on.
+const sides = () => view.teams ?? view.players;
+const sideOf = (id) => (view.teams ? view.teams.find((t) => t.id === id || t.members.includes(id)) : view.players.find((p) => p.id === id));
+const nameOf = (id) => (view.players.find((p) => p.id === id) ?? sideOf(id))?.name ?? 'Someone';
+const meNow = () => sideOf(view.you);
+const captain = () => nameOf(meNow().captain);
+const leading = () => !view.teams || meNow().captain === view.you;
 const isBoss = () => view.mode !== 'together' || view.host === session?.me;
 const listening = () => view.settings.sound === 'all' || view.mode !== 'together' || view.host === session?.me;
 
@@ -277,10 +315,11 @@ function game() {
   const auto = h('button', { class: 'power', type: 'button', onclick: () => session.send({ t: 'auto' }) }, 'Place it for me', h('span', { class: 'cost' }, icon('spark'), AUTO_COST));
   const purse = h('p', { class: 'purse' });
   const lockBtn = h('button', { class: 'btn hot lock', type: 'button', onclick: lockIn }, 'Lock it in');
-  let camera = null, key = '';
+  const pour = h('div', { class: 'pour' }), whole = h('div', { class: 'whole' });
+  let camera = null, key = '', playing = null;
 
-  function choose(g) { if (view.phase !== 'play' || view.mine?.locked || view.mine?.waiting) return; pick = g; deck.fx('pick'); paintLine('ghost'); paintFoot(); }
-  function lockIn() { if (pick == null || view.phase !== 'play' || view.mine.locked) return; deck.fx('lock'); session.send({ t: 'lock', gap: pick }); }
+  function choose(g) { if (view.phase !== 'play' || view.mine?.locked || view.mine?.waiting) return; pick = g; deck.fx('pick'); if (view.teams && view.mode === 'together') session.send({ t: 'point', gap: g }); paintLine('ghost'); paintFoot(); }
+  function lockIn() { if (pick == null || view.phase !== 'play' || view.mine.locked || !leading()) return; deck.fx('lock'); session.send({ t: 'lock', gap: pick }); }
 
   function paintLine(focus) {
     const me = meNow(), lit = me.line.map((id) => byId.get(id)).filter(Boolean);
@@ -288,6 +327,8 @@ function game() {
     ui.line.hidden = hidden;
     if (hidden) return;
     const r = view.phase === 'reveal' ? me.result : null, locked = view.mine?.locked;
+    const pins = new Map();
+    if (view.phase === 'play' && !locked) for (const p of view.mine.points) if (p.id !== view.you) pins.set(p.gap, [pins.get(p.gap), nameOf(p.id)].filter(Boolean).join(', '));
     line.set({
       songs: lit,
       ghost: view.phase === 'play' && !view.mine.waiting ? (locked ? view.mine.gap : pick) : null,
@@ -296,6 +337,7 @@ function game() {
       missed: r && !r.ok ? { gap: r.right, song: song() } : null,
       fresh: r?.ok ? view.track : null,
       focus,
+      pins,
     });
   }
 
@@ -303,7 +345,7 @@ function game() {
     const solo = view.mode === 'solo';
     ui.strip.classList.toggle('solo', solo);
     ui.round.textContent = view.mode === 'turns' && view.phase !== 'shoot' && view.phase !== 'vote' && view.phase !== 'award'
-      ? `${view.players.find((p) => p.id === view.turn)?.name}’s turn`
+      ? (view.teams ? `${nameOf(view.you)} for ${nameOf(view.turn)}` : `${nameOf(view.turn)}’s turn`)
       : ['shoot', 'vote', 'award'].includes(view.phase) ? 'Cover shoot' : `Round ${view.round}`;
     if (solo) {
       const p = view.players[0];
@@ -312,18 +354,22 @@ function game() {
       return;
     }
     const sent = view.phase === 'shoot' ? view.bonus.sent : view.phase === 'vote' ? view.bonus.voted : null;
-    ui.strip.replaceChildren(...view.players.map((p) => {
-      const done = sent ? sent.includes(p.id) : p.locked;
+    const poured = new Map(view.sips?.got);
+    ui.strip.classList.toggle('pouring', !!view.sips);
+    ui.strip.replaceChildren(...sides().map((p) => {
+      const crew = view.teams && view.mode === 'together' ? view.players.filter((x) => p.members.includes(x.id) && !x.bot && x.online) : [p];
+      const done = sent ? crew.length > 0 && crew.every((x) => sent.includes(x.id)) : p.locked;
       const st = view.phase === 'reveal' && p.result ? (p.result.ok ? 'hit' : 'out') : done ? 'done' : '';
       const turn = view.turn === p.id && (view.phase === 'play' || view.phase === 'reveal');
-      return h('li', { class: [st, !p.online && 'away', p.id === view.you && 'me', turn && 'turn'].filter(Boolean).join(' ') },
-        h('span', { class: 'nm' }, p.name),
+      return h('li', { class: [st, !p.online && 'away', p === meNow() && 'me', turn && 'turn'].filter(Boolean).join(' ') },
+        h('span', { class: 'nm' }, ...(view.teams ? teamMark(p.k) : [p.name])),
         h('span', { class: 'state', 'aria-label': { hit: 'got it', out: 'missed', done: 'ready' }[st] ?? null }, st === 'hit' || st === 'done' ? icon('check') : st === 'out' ? icon('cross') : null),
         h('span', { class: 'pips', role: 'img', 'aria-label': `${p.line.length} of ${view.settings.goal}` }, Array.from({ length: view.settings.goal }, (_, i) => {
           const s = byId.get(p.line[i]);
           return h('i', s ? { class: 'on', style: { '--c': ERAS[decadeOf(s.y)].hex } } : {});
         })),
-        h('span', { class: 'sp' }, icon('spark'), p.sparks));
+        h('span', { class: 'sp' }, icon('spark'), p.sparks),
+        poured.has(p.id) && h('span', { class: 'sips', role: 'img', 'aria-label': poured.get(p.id) === 1 ? '1 sip' : `${poured.get(p.id)} sips` }, icon('sip'), poured.get(p.id)));
     }));
   }
 
@@ -336,12 +382,17 @@ function game() {
     purse.replaceChildren(icon('spark'), h('b', {}, me.sparks), me.sparks === 1 ? ' spark' : ' sparks');
     dim.disabled = m.locked || m.dimmed.length > 0 || me.sparks < DIM_COST || me.line.length < 2;
     auto.disabled = m.locked || me.sparks < AUTO_COST;
-    const left = view.players.filter((p) => p.online && !p.waiting && !p.locked).length;
-    lockBtn.disabled = m.locked || pick == null;
-    lockBtn.textContent = m.locked ? (left ? `Locked. Waiting for ${left} more` : 'Locked') : pick == null ? 'Tap a gap on your line' : 'Lock it in';
+    dim.hidden = auto.hidden = !leading();
+    const left = sides().filter((p) => p.online && !p.waiting && !p.locked).length;
+    const online = view.teams && view.mode === 'together';
+    lockBtn.disabled = m.locked || pick == null || !leading();
+    lockBtn.textContent = m.locked ? (left ? `Locked. Waiting for ${left} more` : 'Locked')
+      : !leading() ? (pick == null ? `Tap a gap to show ${captain()}` : `${captain()} locks it in`)
+        : pick == null ? (online ? 'You’re captain. Tap a gap' : 'Tap a gap on your line') : online ? 'Lock it in for your team' : 'Lock it in';
     const got = [m.named.title && 'title', m.named.artist && 'artist'].filter(Boolean);
-    if (both) heard.textContent = 'You named the title and the artist.';
-    else if (got.length) heard.textContent = `You got the ${got[0]}. The ${got[0] === 'title' ? 'artist' : 'title'} is worth another spark.`;
+    const who = view.teams ? 'Your team' : 'You';
+    if (both) heard.textContent = `${who} named the title and the artist.`;
+    else if (got.length) heard.textContent = `${who} got the ${got[0]}. The ${got[0] === 'title' ? 'artist' : 'title'} is worth another spark.`;
     else if (!heard.dataset.miss) heard.textContent = 'Each one you get right earns a spark.';
     if (!ui.foot.children.length) ui.foot.append(h('div', { class: 'naming' }, guessForm, heard), h('div', { class: 'powers' }, purse, dim, auto), lockBtn);
   }
@@ -349,17 +400,17 @@ function game() {
   function paintStage() {
     const s = song(), k = `${view.phase}:${view.round}:${view.track}`;
     if (view.phase === 'shoot') return paintShoot(k !== key && (key = k));
-    if (k !== key) { camera?.stop(); camera = null; }
+    if (k !== key) { camera?.stop(); camera = null; playing = null; whole.replaceChildren(); }
     if (view.phase === 'vote') { key = k; return paintVote(); }
-    if (view.phase === 'award') { if (k !== key) { key = k; paintAward(); } return undefined; }
-    if (k === key) return paintTrouble();
+    if (view.phase === 'award') { if (k !== key) { key = k; paintAward(); } paintAfter(); return undefined; }
+    if (k === key) { if (view.phase === 'reveal') paintAfter(); return paintTrouble(); }
     key = k;
     if (view.phase === 'play') {
       guess.value = ''; heard.dataset.miss = '';
       ui.stage.className = 'stage listening';
       ui.stage.replaceChildren(ui.ringBox, ui.clock, ui.trouble);
       paintTrouble();
-    } else paintReveal(s);
+    } else { paintReveal(s); paintAfter(); }
     return undefined;
   }
 
@@ -380,8 +431,8 @@ function game() {
   const nextLabel = () => {
     if (view.last) return 'See the result';
     if (view.mode === 'turns' && view.phase === 'reveal') {
-      const i = view.players.findIndex((p) => p.id === view.turn);
-      return `Pass to ${view.players[(i + 1) % view.players.length].name}`;
+      const all = sides(), i = all.findIndex((p) => p.id === view.turn);
+      return `Pass to ${all[(i + 1) % all.length].name}`;
     }
     return 'Next song';
   };
@@ -389,21 +440,69 @@ function game() {
     ? h('button', { class: 'btn hot', type: 'button', onclick: () => session.send({ t: 'next' }) }, nextLabel(), h('span', { class: 'count' }))
     : h('p', { class: 'soon' }, view.last ? 'Final result' : 'Next song', h('span', { class: 'count' })));
 
+  // ---- after the answer: sips, and the whole song
+
+  const sipCount = (n) => (n === 1 ? 'a sip' : `${n} sips`);
+
+  function paintPour() {
+    const b = view.sips;
+    if (!b) { pour.replaceChildren(); return; }
+    const shared = view.mode === 'turns', me = meNow(), got = new Map(b.got);
+    const from = [...new Set(b.gifts.filter((g) => g[1] === me.id).map((g) => nameOf(g[0])))];
+    const lines = shared
+      ? [...got].map(([id, n]) => `${nameOf(id)} takes ${sipCount(n)}.`)
+      : got.has(me.id) ? [`${view.teams ? 'Your team takes' : 'You take'} ${sipCount(got.get(me.id))}${from.length ? `. Cheers, ${list(from)}` : ''}.`] : [];
+    pour.replaceChildren(...[
+      lines.length > 0 && h('p', { class: 'drink' }, icon('sip'), lines.join(' ')),
+      b.owed > 0 && h('div', { class: 'give' }, h('p', {}, shared ? `${nameOf(b.giver)} hands out ${sipCount(b.owed)}:` : `Hand out ${sipCount(b.owed)}:`),
+        b.can.map((id) => h('button', { class: 'btn slim', type: 'button', onclick: () => { deck.fx('pick'); session.send({ t: 'give', to: id }); } }, nameOf(id)))),
+    ].filter(Boolean));
+  }
+
+  const youtube = (s) => `https://www.youtube.com/results?search_query=${encodeURIComponent(`${s.a} ${s.t}`)}`;
+
+  function openWhole() {
+    const s = song();
+    playing = view.track;
+    deck.stop();
+    const url = new URL(s.url);
+    const frame = s.yt
+      ? h('iframe', { class: 'video', src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(s.yt)}?autoplay=1&rel=0&playsinline=1`, title: `${s.t}, the whole song on YouTube`, allow: 'autoplay; encrypted-media; fullscreen; picture-in-picture', referrerpolicy: 'strict-origin-when-cross-origin' })
+      : h('iframe', { class: 'apple', src: `https://embed.music.apple.com${url.pathname}?i=${encodeURIComponent(url.searchParams.get('i') ?? '')}&theme=dark`, title: `${s.t} on Apple Music`, allow: 'autoplay *; encrypted-media *' });
+    const runsRoom = view.mode === 'together' && isBoss() && matchMedia('(pointer: coarse)').matches;
+    whole.replaceChildren(frame, h('p', { class: 'fine' },
+      s.yt ? 'Won’t play? ' : 'You need to be signed in to Apple Music to hear all of it. ',
+      h('a', { href: youtube(s), target: '_blank', rel: 'noopener' }, 'Find it on YouTube'), '.',
+      runsRoom && ' Come straight back, because your phone runs this room.'));
+    paintAfter();
+  }
+
+  function paintAfter() {
+    paintPour();
+    ui.stage.classList.toggle('whole-on', playing === view.track);
+    const can = listening() && playing !== view.track && (isBoss() || view.held);
+    const b = ui.stage.querySelector('.hear');
+    if (b) { b.hidden = !can; b.textContent = isBoss() ? 'Play the whole song' : 'Play it here too'; }
+    const soon = ui.stage.querySelector('.soon');
+    if (soon && view.held && !soon.dataset.held) { soon.dataset.held = '1'; soon.textContent = `${nameOf(view.host)} is playing the whole song.`; }
+  }
+  const hearButton = () => h('button', { class: 'btn hear', type: 'button', onclick: () => { if (isBoss()) session.send({ t: 'hold' }); openWhole(); } }, 'Play the whole song');
+
   const cover = (s) => h('img', { class: 'art', alt: '', src: s.art.replace('100x100', '400x400'), width: 200, height: 200 });
 
   function paintReveal(s) {
     const r = meNow()?.result, era = decadeOf(s.y);
     const where = !r ? null : r.before == null ? `It goes before ${r.after}.` : r.after == null ? `It goes after ${r.before}.` : r.before === r.after ? `It goes with ${r.before}.` : `It goes between ${r.before} and ${r.after}.`;
     const said = !r ? 'You’re in from the next song.'
-      : r.ok ? (r.solo ? 'Only you got it. That’s a bonus spark.' : 'Right place. It’s on your line.')
+      : r.ok ? (r.solo ? `Only ${view.teams ? 'your team' : 'you'} got it. That’s a bonus spark.` : `Right place. It’s on ${view.teams ? 'your team’s' : 'your'} line.`)
         : r.gap == null ? `Out of time. ${where}` : `Wrong place. ${where}`;
     ui.stage.className = `stage reveal ${r?.ok ? 'ok' : 'no'}`;
     ui.stage.style.setProperty('--c', ERAS[era].hex);
     const year = h('p', { class: 'bigyear' }, s.y);
     ui.stage.replaceChildren(
-      h('div', { class: 'disc' }, cover(s)),
-      h('div', { class: 'facts' }, year, h('h2', {}, s.t), h('p', { class: 'by' }, s.a), h('p', { class: 'verdict' }, icon(r?.ok ? 'check' : 'cross'), said),
-        h('div', { class: 'act' }, nextButton(), h('a', { class: 'plain text', href: s.url, target: '_blank', rel: 'noopener' }, 'Hear it on Apple Music'))));
+      h('div', { class: 'disc' }, cover(s)), whole,
+      h('div', { class: 'facts' }, year, h('h2', {}, s.t), h('p', { class: 'by' }, s.a), h('p', { class: 'verdict' }, icon(r?.ok ? 'check' : 'cross'), said), pour,
+        h('div', { class: 'act' }, nextButton(), hearButton(), h('a', { class: 'plain text', href: s.url, target: '_blank', rel: 'noopener' }, 'Apple Music'))));
     if (!calm.matches) {
       const from = performance.now(), start = s.y + (Math.random() < 0.5 ? -23 : 23);
       const spin = (t) => { const k = Math.min(1, (t - from) / 620), e = 1 - (1 - k) ** 3; year.textContent = Math.round(start + (s.y - start) * e); if (k < 1 && year.isConnected) requestAnimationFrame(spin); };
@@ -422,8 +521,7 @@ function game() {
 
   function paintShoot(fresh) {
     const s = song(), shared = view.mode === 'turns', b = view.bonus;
-    const people = view.players.filter((p) => !p.bot);
-    const by = shared ? people.find((p) => !b.sent.includes(p.id)) : view.players.find((p) => p.id === session.me);
+    const by = shared ? sides().find((p) => !b.sent.includes(p.id)) : view.players.find((p) => p.id === session.me);
     if (fresh) { Object.assign(shot, { data: null, live: false, by: null }); photos.clear(); ui.stage.className = 'stage shoot'; ui.stage.replaceChildren(); }
     if (!by) return;
     const sent = !shared && b.sent.includes(by.id);
@@ -503,20 +601,18 @@ function game() {
 
   function paintAward() {
     const b = view.bonus, s = song(), era = decadeOf(s.y);
-    const name = (id) => view.players.find((p) => p.id === id)?.name ?? 'Someone';
-    const names = b.winners.map(name), one = names.length === 1;
+    const names = b.winners.map(nameOf), one = b.sides.length === 1, team = view.teams && view.mode === 'together' && one && nameOf(b.sides[0]);
     const order = b.by.map((id, i) => ({ id, i, votes: b.votes[i], won: b.winners.includes(id) }));
-    const list = new Intl.ListFormat('en').format(names);
     ui.stage.className = 'stage award';
     ui.stage.style.setProperty('--c', ERAS[era].hex);
     ui.stage.replaceChildren(
-      h('div', { class: 'winners' }, order.filter((o) => o.won).map((o) => h('img', { src: photos.get(o.i) ?? '', alt: `${name(o.id)}’s cover` }))),
+      h('div', { class: 'winners' }, order.filter((o) => o.won).map((o) => h('img', { src: photos.get(o.i) ?? '', alt: `${nameOf(o.id)}’s cover` }))), whole,
       h('div', { class: 'facts' },
         h('p', { class: 'kicker' }, `${s.t}, ${s.a}, ${s.y}`),
-        h('h2', {}, one ? `${names[0]} wins the cover shoot` : names.length ? `${list} tie` : b.count ? 'Nobody voted' : 'No covers this time'),
-        h('p', { class: 'verdict' }, one ? 'The song is now lit on their line.' : names.length ? 'Two sparks each.' : 'The song goes back in the box.'),
-        h('div', { class: 'rest' }, order.filter((o) => !o.won).map((o) => h('figure', {}, h('img', { src: photos.get(o.i) ?? '', alt: '' }), h('figcaption', {}, name(o.id)), view.mode !== 'turns' && h('figcaption', {}, o.votes === 1 ? '1 vote' : `${o.votes} votes`)))),
-        h('div', { class: 'act' }, nextButton())));
+        h('h2', {}, one ? `${list(names)} ${names.length > 1 ? 'win' : 'wins'} the cover shoot` : names.length ? `${list(names)} tie` : b.count ? 'Nobody voted' : 'No covers this time'),
+        h('p', { class: 'verdict' }, one ? `The song is now lit on ${team ? `${team}’s` : 'their'} line.` : names.length ? (view.teams ? 'Two sparks for each team.' : 'Two sparks each.') : 'The song goes back in the box.'),
+        h('div', { class: 'rest' }, order.filter((o) => !o.won).map((o) => h('figure', {}, h('img', { src: photos.get(o.i) ?? '', alt: '' }), h('figcaption', {}, nameOf(o.id)), view.mode !== 'turns' && h('figcaption', {}, o.votes === 1 ? '1 vote' : `${o.votes} votes`)))), pour,
+        h('div', { class: 'act' }, nextButton(), hearButton())));
     scene.reveal(era, one);
     deck.fx(names.length ? 'lit' : 'miss');
     if (names.length) setTimeout(() => burst(ui.stage.querySelector('.winners'), 70), 100);
@@ -565,10 +661,10 @@ function game() {
       ui.clock.classList.toggle('low', left != null && left < 6000);
       if (left > 0 && left < 5500 && text !== lastTick) { lastTick = text; deck.fx('tick'); }
     }
-    if (view.phase === 'play' && left === 0 && pick != null && !view.mine.locked && !screen.sent) { screen.sent = view.track; lockIn(); }
+    if (view.phase === 'play' && left === 0 && pick != null && !view.mine.locked && leading() && !screen.sent) { screen.sent = view.track; lockIn(); }
     if (screen.sent && screen.sent !== view.track) screen.sent = null;
     const c = ui.stage.querySelector('.count');
-    if (c) c.textContent = nextAt ? ` ${Math.max(0, Math.ceil((nextAt - now) / 1000))}` : '';
+    if (c) c.textContent = view.held ? '' : nextAt ? ` ${Math.max(0, Math.ceil((nextAt - now) / 1000))}` : '';
   };
   screen.update(null);
 }
@@ -576,20 +672,22 @@ function game() {
 // ---------------------------------------------------------------- result
 
 function over() {
-  const solo = view.mode === 'solo', me = view.players.find((p) => p.id === session.me) ?? view.players[0];
-  const names = view.winners.map((id) => view.players.find((p) => p.id === id)?.name).filter(Boolean);
+  const solo = view.mode === 'solo', me = sideOf(session.me) ?? sides()[0];
+  const names = view.winners.map(nameOf);
   const lit = me.line.length, record = solo && lit > store.best;
   if (record) store.best = lit;
-  const won = solo ? record : view.winners.includes(session.me) || view.mode === 'turns';
-  const star = solo ? me : view.players.find((p) => p.id === view.winners[0]) ?? me;
-  const ranked = [...view.players].sort((a, b) => b.line.length - a.line.length || b.sparks - a.sparks);
+  const won = solo ? record : view.winners.includes(me.id) || view.mode === 'turns';
+  const star = solo ? me : sides().find((p) => p.id === view.winners[0]) ?? me;
+  const ranked = [...sides()].sort((a, b) => b.line.length - a.line.length || b.sparks - a.sparks);
+  const sips = !solo && view.settings.party && view.settings.sips;
+  const crew = view.teams && view.winners.length === 1 ? list(star.members.map(nameOf)) : '';
   const box = h('section', { class: 'line', 'aria-label': `${star.name}’s line` });
   const host = isBoss();
   show('over', h('main', { class: 'over' }, topbar(),
     h('section', { class: 'result' },
-      h('h2', {}, solo ? `${lit} songs lit` : names.length > 1 ? `${new Intl.ListFormat('en').format(names)} share the win` : `${names[0] ?? 'Nobody'} wins`),
-      h('p', {}, solo ? (record ? 'That’s your longest line yet.' : `Your best is ${store.best}.`) : `${star.line.length} songs, from ${byId.get(star.line[0])?.y} to ${byId.get(star.line.at(-1))?.y}.`),
-      !solo && h('ol', { class: 'ranks' }, ranked.map((p) => h('li', {}, h('span', { class: 'nm' }, p.name), h('span', { class: 'pips' }, p.line.map((id) => h('i', { class: 'on', style: { '--c': ERAS[decadeOf(byId.get(id).y)].hex } }))), h('b', {}, p.line.length)))),
+      h('h2', {}, solo ? `${lit} songs lit` : names.length > 1 ? `${list(names)} share the win` : `${names[0] ?? 'Nobody'} wins`),
+      h('p', {}, solo ? (record ? 'That’s your longest line yet.' : `Your best is ${store.best}.`) : `${crew ? `${crew}: ` : ''}${star.line.length} songs, from ${byId.get(star.line[0])?.y} to ${byId.get(star.line.at(-1))?.y}.`),
+      !solo && h('ol', { class: `ranks${sips ? ' with-sips' : ''}` }, ranked.map((p) => h('li', {}, h('span', { class: 'nm' }, ...(view.teams ? teamMark(p.k) : [p.name])), h('span', { class: 'pips' }, p.line.map((id) => h('i', { class: 'on', style: { '--c': ERAS[decadeOf(byId.get(id).y)].hex } }))), h('b', {}, p.line.length), sips && h('span', { class: 'drunk', role: 'img', 'aria-label': p.drunk === 1 ? '1 sip' : `${p.drunk} sips` }, icon('sip'), p.drunk)))),
       h('div', { class: 'act' },
         host ? h('button', { class: 'btn hot', type: 'button', onclick: () => { deck.unlock(); session.send({ t: 'again' }); if (view.mode !== 'together') session.send({ t: 'start' }); } }, solo ? 'Run again' : 'Play again') : h('p', { class: 'soon' }, 'Waiting for the host to start another.'),
         h('button', { class: 'plain text', type: 'button', onclick: () => home() }, 'Back to the start'))),

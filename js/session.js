@@ -7,6 +7,7 @@ import { Game, fits, SHOOT_SECONDS, VOTE_SECONDS } from './engine.js';
 const GRACE = 1300;          // lets last-second locks arrive from slow connections
 const REVEAL = 9000;
 const AWARD = 12000;
+const POUR = 6000;           // extra time after a song to hand out sips
 const PUBLIC_START = 15000;
 const BOT_NAMES = ['Dial', 'Woofer', 'Static', 'Reverb', 'Fader', 'Needle', 'Hiss', 'Treble'];
 
@@ -20,6 +21,7 @@ export class Table {
     this.timers = new Set();
     this.startAt = 0;
     this.nextAt = 0;
+    this.held = false;        // the host is playing a whole song; nothing moves on by itself
   }
 
   sit(id, name, deliver) {
@@ -50,7 +52,7 @@ export class Table {
     this.timers.add(h);
   }
 
-  #clear() { this.timers.forEach(clearTimeout); this.timers.clear(); this.nextAt = 0; }
+  #clear() { this.timers.forEach(clearTimeout); this.timers.clear(); this.nextAt = 0; this.held = false; }
 
   get humans() { return this.game.players.filter((p) => !p.bot && p.online); }
 
@@ -69,10 +71,12 @@ export class Table {
 
   handle(id, msg) {
     const g = this.game, host = id === this.hostId;
-    if (g.mode === 'turns' && (g.phase === 'play' || g.phase === 'reveal')) id = g.players[g.turn]?.id ?? id;
+    if (g.mode === 'turns' && (g.phase === 'play' || g.phase === 'reveal')) id = g.holder() ?? id;
     const before = g.phase;
     switch (msg?.t) {
       case 'lock': g.lock(id, msg.gap); break;
+      case 'point': g.point(id, msg.gap); break;
+      case 'give': g.give(id, msg.to); break;
       case 'dim': g.dim(id); break;
       case 'auto': g.auto(id); break;
       case 'guess': {
@@ -84,7 +88,10 @@ export class Table {
       case 'photo': g.photo(g.mode === 'turns' ? msg.by : id, msg.data); break;
       case 'vote': g.vote(id, msg.index); break;
       case 'hurry': if (host) { if (g.phase === 'shoot') g.endShoot(); else if (g.phase === 'vote') g.endVote(); } break;
-      case 'settings': if (host && g.phase === 'lobby') g.configure({ ...msg.settings, ...(this.isPublic && { party: false }) }); break;
+      case 'settings': if (host && g.phase === 'lobby') g.configure({ ...msg.settings, ...(this.isPublic && { party: false, teams: 0 }) }); break;
+      case 'team': if (host || (msg.id ?? id) === id) g.setTeam(msg.id ?? id, msg.team); break;
+      case 'shuffle': if (host) g.shuffleTeams(); break;
+      case 'hold': if (host && (g.phase === 'reveal' || g.phase === 'award')) { this.#clear(); this.held = true; } break;
       case 'bot': if (host && g.phase === 'lobby') this.#addBot(); break;
       case 'kick': if (host && msg.id !== id) { this.seats.get(msg.id)?.({ t: 'kicked' }); this.stand(msg.id, { forget: true }); } break;
       case 'start':
@@ -125,8 +132,9 @@ export class Table {
 
   #awarded() {
     if (this.game.mode !== 'together') return;
-    this.nextAt = Date.now() + AWARD;
-    this.#later(AWARD, () => { this.#advance(); this.push(); });
+    const pause = AWARD + (this.game.sipping ? POUR : 0);
+    this.nextAt = Date.now() + pause;
+    this.#later(pause, () => { this.#advance(); this.push(); });
   }
 
   #shift(how) {
@@ -146,9 +154,11 @@ export class Table {
     for (const bot of g.players.filter((p) => p.bot)) {
       const span = (g.settings.seconds || 30) * 1000;
       this.#later(4000 + Math.random() * span * 0.5, () => {
-        let gap = Math.floor(Math.random() * (bot.line.length + 1));
-        if (Math.random() < 0.6) { gap = 0; while (!fits(bot.line, gap, g.song.y)) gap++; }
-        this.handle(bot.id, { t: 'lock', gap });
+        const side = g.sideOf(bot.id);
+        if (!side) return;
+        let gap = Math.floor(Math.random() * (side.line.length + 1));
+        if (Math.random() < 0.6) { gap = 0; while (!fits(side.line, gap, g.song.y)) gap++; }
+        this.handle(bot.id, { t: g.settings.teams && side.captain !== bot.id ? 'point' : 'lock', gap });
       });
     }
   }
@@ -156,8 +166,9 @@ export class Table {
   #revealed() {
     this.#clear();
     if (this.game.mode !== 'together') return;
-    this.nextAt = Date.now() + REVEAL;
-    this.#later(REVEAL, () => { this.#advance(); this.push(); });
+    const pause = REVEAL + (this.game.sipping ? POUR : 0);
+    this.nextAt = Date.now() + pause;
+    this.#later(pause, () => { this.#advance(); this.push(); });
   }
 
   #advance() {
@@ -176,16 +187,16 @@ export class Table {
     this.#publicClock();
     // A disconnect can end the round without anyone making a move.
     const g = this.game;
-    if (g.mode === 'together' && !this.nextAt) {
+    if (g.mode === 'together' && !this.nextAt && !this.held) {
       if (g.phase === 'reveal') this.#revealed();
       if (g.phase === 'award') this.#entered('award');
     }
     for (const [id, deliver] of this.seats) {
-      const eyes = g.mode === 'turns' && (g.phase === 'play' || g.phase === 'reveal') ? g.players[g.turn]?.id ?? id : id;
+      const eyes = g.mode === 'turns' && (g.phase === 'play' || g.phase === 'reveal') ? g.holder() ?? id : id;
       deliver({
         t: 'view',
         view: {
-          ...g.view(eyes), code: this.code, isPublic: this.isPublic, host: this.hostId,
+          ...g.view(eyes), code: this.code, isPublic: this.isPublic, host: this.hostId, held: this.held,
           startIn: this.startAt ? this.startAt - Date.now() : null,
           nextIn: this.nextAt ? this.nextAt - Date.now() : null,
         },
@@ -198,14 +209,15 @@ export class Table {
 
 /** A game on this device only: solo, or passed around the table. */
 export class LocalSession {
+  /** names: plain names, or { name, team } when playing in teams */
   constructor({ songs, mode, names, settings }) {
     this.table = new Table({ songs, mode, settings });
     this.me = 'p0';
     this.names = names;
   }
   open(onMessage) {
-    this.names.forEach((n, i) => this.table.game.add({ id: `p${i}`, name: n }));
-    this.table.sit('p0', this.names[0], onMessage);
+    this.names.forEach((n, i) => this.table.game.add({ id: `p${i}`, name: n.name ?? n, team: n.team }));
+    this.table.sit('p0', '', onMessage);
   }
   send(msg) { this.table.handle('p0', msg); }
   leave() { this.table.close(); }

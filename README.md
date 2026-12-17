@@ -1,4 +1,4 @@
-# Tracklight
+# HITSENTA
 
 A music timeline game for the browser. A song plays, you aren't told what it is, and you find its place on your line of songs. It runs entirely on GitHub Pages: no server, no accounts, no build step.
 
@@ -7,10 +7,14 @@ A music timeline game for the browser. A song plays, you aren't told what it is,
 - **Quick match**: joins a public game with whoever is online, or opens one and waits.
 - **Play with friends**: makes a room with a four-character code and an invite link. Up to 8 players, robots included.
 - **Party mode**: party songs from every decade, plus a *cover shoot* after every third round. A song plays, everyone photographs an album cover for it, the room votes without knowing whose is whose, and the winner gets that song on their line.
-- **Share one device**: pass a phone or laptop around, classic or party.
+- **Sips**: an optional extra for Party mode. Miss and you take a sip. Get it right and you hand one out, or two if you were the only one. The cover shoot winner hands out two, and nobody can be handed more than three per song. Any drink counts.
+- **Team mode**: two to four teams, each sharing one line and one purse of sparks. Everyone can name the song and point at a gap; a different captain locks in each round. Works online and on a shared device, classic or party.
+- **Share one device**: pass a phone or laptop around, with or without teams.
 - **Solo run**: three fuses, and every miss blows one. How long can your line get?
 
 Name the title or artist while a song plays to earn sparks. One spark rules out half of the wrong gaps, three place the song for you.
+
+After each reveal the host can **play the whole song**, and the game waits until they move on. Songs with a checked YouTube video play that; the others open Apple Music's player, which needs a subscription to play more than the preview.
 
 ## Put it online
 
@@ -34,6 +38,12 @@ npm test
 
 ```bash
 node tools/build-songs.mjs
+```
+
+To find a full video for new songs:
+
+```bash
+node tools/find-videos.mjs
 ```
 
 To compare the years with Wikidata:
@@ -60,4 +70,5 @@ node tools/check-years.mjs
 - **Players connect directly to each other**, so their browsers learn each other's IP address, as in any peer-to-peer app. That includes strangers in a Quick match.
 - **Photos** go only to the players in the room, are kept in memory, and are never saved. They are redrawn before sending, which removes location data. Public games have no photo rounds.
 - **Song previews** are streamed from Apple's iTunes Search API and are provided courtesy of iTunes. Apple offers them for promoting the music, so keep the Apple Music links in place, and check Apple's terms before using this commercially.
+- **Whole songs** load from YouTube or Apple Music only after someone asks for one. From then on, that service can see the visit, as on any page that embeds it.
 - Anyone who opens the browser's developer tools can look up the answer. It's a party game, not a tournament.

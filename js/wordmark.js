@@ -3,13 +3,11 @@
 const NS = 'http://www.w3.org/2000/svg';
 const GLYPH = {
   T: [68, ['M34 0V100']],
-  R: [60, ['M0 100V0H33a27 27 0 0 1 0 54H0', 'M30 54L60 100']],
   A: [64, ['M0 100V32a32 32 0 0 1 64 0V100', 'M0 64H64']],
-  C: [60, ['M62 22A31 31 0 0 0 0 31V69A31 31 0 0 0 62 78']],
-  K: [58, ['M0 0V100', 'M56 0L0 58', 'M21 37L58 100']],
-  L: [50, ['M0 0V100H50']],
-  I: [0, ['M0 0V100']],
-  G: [64, ['M63 22A32 32 0 0 0 0 32V68A32 32 0 0 0 64 68V54H38']],
+  S: [58, ['M56 18A27.5 25 0 0 0 29 0H27A25 25 0 0 0 27 50H31A25 25 0 0 1 31 100H29A27.5 25 0 0 1 2 82']],
+  E: [50, ['M50 0H0V100H50', 'M0 50H42']],
+  N: [64, ['M0 100V0L64 100V0']],
+  I: [20, ['M10 0V100']],
   H: [62, ['M0 0V100', 'M62 0V100', 'M0 50H62']],
 };
 const GAP = 25;
@@ -27,7 +25,7 @@ function move(path, dx, dy) {
   });
 }
 
-export function wordmark(lines, label = 'Tracklight') {
+export function wordmark(lines, label = 'HITSENTA') {
   const s = document.createElementNS(NS, 'svg');
   const id = `wm${Math.random().toString(36).slice(2, 7)}`;
   const PAD = 34, ROW = 152;
@@ -40,11 +38,10 @@ export function wordmark(lines, label = 'Tracklight') {
     [...l].forEach((ch, i) => {
       const shift = (p) => `<path d="${move(p, x, y)}" pathLength="1"/>`;
       d += GLYPH[ch][1].map(shift).join('');
-      if (ch === 'T') {
-        // The crossbars of the first and last T carry the line off screen.
-        const a = row === 0 && i === 0 ? -3000 : x, b = row === lines.length - 1 && i === l.length - 1 ? 4000 : x + 68;
-        d += `<path d="M${a} ${y}H${b}" pathLength="1"/>`;
-      }
+      // The line runs in through the bar of the first letter and out through the last.
+      if (ch === 'T') d += `<path d="M${x} ${y}H${x + 68}" pathLength="1"/>`;
+      if (row === 0 && i === 0) d += `<path d="M-3000 ${y + 50}H${x}" pathLength="1"/>`;
+      if (row === lines.length - 1 && i === l.length - 1) d += `<path d="M${x + GLYPH[ch][0]} ${y + 64}H4000" pathLength="1"/>`;
       x += GLYPH[ch][0] + GAP;
     });
   });

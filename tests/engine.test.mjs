@@ -199,7 +199,7 @@ test('cover shoot: a tie pays sparks instead, and no photos at all moves on', ()
   g.players.forEach((p) => { p.sparks = 0; });
   g.photo('a', JPEG); g.photo('b', JPEG);
   g.vote('a', g.bonus.order.indexOf('b')); g.vote('b', g.bonus.order.indexOf('a'));
-  assert.equal(g.bonus.tied, true);
+  assert.equal(g.bonus.sides.length, 2);
   assert.deepEqual(g.players.map((p) => p.sparks), [2, 2]);
   const h = partyGame('together', ['a', 'b']);
   toShoot(h);
@@ -224,4 +224,231 @@ test('cover shoot: someone leaving does not hold up the room', () => {
   g.photo('a', JPEG); g.photo('b', JPEG);
   g.setOnline('c', false);
   assert.equal(g.phase, 'vote');
+});
+
+// ---- teams
+
+const teamGame = (mode, seating, settings = {}, all = songs) => {
+  const g = new Game({ songs: all, mode, settings: { teams: 2, ...settings }, rng: seeded(23) });
+  Object.entries(seating).forEach(([id, team]) => g.add({ id, name: id, team }));
+  g.start();
+  return g;
+};
+const gapFor = (side, g) => { let i = 0; while (!fits(side.line, i, g.song.y)) i++; return i; };
+const missFor = (side, g) => { for (let i = 0; i <= side.line.length; i++) if (!fits(side.line, i, g.song.y)) return i; return null; };
+
+test('teams: players are spread evenly, can be moved, and are kept when the count changes', () => {
+  const g = new Game({ songs, settings: { teams: 2 }, rng: seeded() });
+  ['a', 'b', 'c', 'd'].forEach((id) => g.add({ id, name: id }));
+  assert.deepEqual(g.players.map((p) => p.team), [0, 1, 0, 1]);
+  assert.ok(g.setTeam('a', 1));
+  assert.equal(g.setTeam('a', 5), false);
+  g.configure({ teams: 3 });
+  assert.deepEqual(g.players.map((p) => p.team), [1, 1, 0, 1]);
+  g.setTeam('d', 2);
+  g.configure({ teams: 2 });
+  assert.ok(g.players.every((p) => p.team < 2));
+  g.shuffleTeams();
+  assert.equal(g.members(g.teams[0]).length, 2);
+  g.configure({ teams: 0 });
+  assert.equal(g.sides, g.players);
+  assert.ok(g.players.every((p) => p.team === null));
+});
+
+test('teams: a game needs two teams with people in them, and leaves empty ones out', () => {
+  const g = new Game({ songs, settings: { teams: 4 }, rng: seeded() });
+  ['a', 'b'].forEach((id) => g.add({ id, name: id, team: 1 }));
+  assert.equal(g.start(), false);
+  assert.equal(g.phase, 'lobby');
+  g.setTeam('b', 3);
+  assert.ok(g.start());
+  assert.deepEqual(g.teams.map((t) => t.k), [1, 3]);
+  g.toLobby();
+  assert.equal(g.teams.length, 4);
+});
+
+test('teams: one shared line, only the captain locks, and the captaincy goes round', () => {
+  const g = teamGame('together', { a: 0, b: 0, c: 1 });
+  const [one, two] = g.teams;
+  const captains = [];
+  for (let i = 0; i < 4; i++) {
+    const lead = one.captain, mate = lead === 'a' ? 'b' : 'a';
+    captains.push(lead);
+    assert.equal(g.lock(mate, 0), false, 'a teammate cannot lock');
+    assert.equal(g.point(mate, 0), true);
+    assert.ok(g.lock(lead, gapFor(one, g)));
+    g.lock('c', 0);
+    assert.equal(g.phase, 'reveal');
+    assert.equal(one.result.ok, true);
+    g.next();
+  }
+  assert.deepEqual(captains, ['a', 'b', 'a', 'b']);
+  assert.equal(one.line.length, 5);
+  assert.ok(two.line.length >= 1);
+});
+
+test('teams: anyone can name the song for the team, and only teammates see the pointing', () => {
+  const g = teamGame('together', { a: 0, b: 0, c: 1 });
+  assert.equal(g.guess('b', g.song.t).title, true);
+  assert.equal(g.guess('a', g.song.t).title, false, 'the team has already been paid for the title');
+  assert.equal(g.teams[0].sparks, 1);
+  assert.equal(g.teams[1].sparks, 0);
+  g.point('b', 1);
+  assert.deepEqual(g.view('a').mine.points, [{ id: 'b', gap: 1 }]);
+  assert.deepEqual(g.view('c').mine.points, []);
+  assert.ok(!JSON.stringify(g.view('c')).includes('"point"'));
+});
+
+test('teams: when time runs out the captain’s pick counts, or else the team’s favourite', () => {
+  const g = teamGame('together', { a: 0, b: 0, c: 0, d: 1 });
+  const right = gapFor(g.teams[0], g);
+  g.point('b', right); g.point('c', right);
+  g.reveal();
+  assert.equal(g.teams[0].result.ok, true);
+  assert.equal(g.teams[1].result.ok, false, 'nobody pointed, so it is a miss');
+  g.next();
+  const lead = g.teams[0].captain, bad = missFor(g.teams[0], g);
+  if (bad !== null) {
+    g.members(g.teams[0]).forEach((p) => g.point(p.id, p.id === lead ? bad : gapFor(g.teams[0], g)));
+    g.reveal();
+    assert.equal(g.teams[0].result.gap, bad);
+  }
+});
+
+test('teams: a captain who drops out is replaced, and an empty team does not hold up the round', () => {
+  const g = teamGame('together', { a: 0, b: 0, c: 1 });
+  const lead = g.teams[0].captain, mate = lead === 'a' ? 'b' : 'a';
+  g.setOnline(lead, false);
+  assert.equal(g.teams[0].captain, mate);
+  g.lock(mate, 0);
+  assert.equal(g.phase, 'play');
+  g.remove('c');
+  assert.equal(g.phase, 'reveal');
+  g.next();
+  g.lock(g.teams[0].captain, 0);
+  assert.equal(g.phase, 'reveal');
+});
+
+test('teams: someone joining late plays at once, on the smaller team', () => {
+  const g = teamGame('together', { a: 0, b: 0, c: 1 });
+  const late = g.add({ id: 'late', name: 'late' });
+  assert.equal(late.team, 1);
+  assert.equal(g.view('late').mine.waiting, false);
+  assert.ok(g.point('late', 0));
+});
+
+test('teams on one device: the turn goes team by team, and so does the captaincy within each', () => {
+  const g = teamGame('turns', { a: 0, b: 0, c: 1, d: 1 }, { goal: 5 });
+  const order = [];
+  for (let i = 0; i < 6; i++) { order.push(g.holder()); g.lock(g.holder(), 0); g.next(); }
+  assert.deepEqual(order, ['a', 'c', 'b', 'd', 'a', 'c']);
+});
+
+test('teams: a full game ends with a winning team', () => {
+  for (const mode of ['together', 'turns']) {
+    const g = teamGame(mode, { a: 0, b: 0, c: 1 }, { goal: 5 });
+    for (let i = 0; i < 80 && g.phase !== 'over'; i++) {
+      for (const t of g.active()) g.lock(t.captain, t.k === 0 ? gapFor(t, g) : missFor(t, g) ?? 0);
+      if (!g.finish()) g.next();
+    }
+    assert.equal(g.phase, 'over');
+    assert.deepEqual(g.winners, ['t0']);
+  }
+});
+
+test('teams: a cover wins the song for the whole team, and two winners from one team are no tie', () => {
+  const start = () => {
+    const g = teamGame('together', { a: 0, b: 0, c: 1, d: 1 }, { party: true }, partySongs);
+    while (g.phase !== 'shoot') { if (g.phase === 'play') g.teams.forEach((t) => g.lock(t.captain, 0)); else g.next(); }
+    ['a', 'b', 'c', 'd'].forEach((id) => g.photo(id, JPEG));
+    return g;
+  };
+  const g = start(), slot = (x) => g.bonus.order.indexOf(x), before = g.teams[0].line.length;
+  g.vote('c', slot('a')); g.vote('d', slot('b')); g.vote('a', slot('b')); g.vote('b', slot('a'));
+  assert.deepEqual([...g.bonus.winners].sort(), ['a', 'b']);
+  assert.deepEqual(g.bonus.sides, ['t0']);
+  assert.equal(g.teams[0].line.length, before + 1);
+  const t = teamGame('turns', { a: 0, b: 1 }, { party: true }, partySongs);
+  while (t.phase !== 'shoot') { if (t.phase === 'play') t.lock(t.holder(), 0); else t.next(); }
+  assert.ok(t.photo('t0', JPEG));
+  assert.equal(t.photo('a', JPEG), false);
+  t.photo('t1', JPEG);
+  assert.equal(t.phase, 'vote');
+});
+
+// ---- sips
+
+const bar = (mode, names, extra = {}) => {
+  const g = new Game({ songs: partySongs, mode, settings: { party: true, sips: true, goal: 15, ...extra }, rng: seeded(5) });
+  names.forEach((n) => g.add({ id: n, name: n, bot: n.startsWith('bot') }));
+  g.start();
+  return g;
+};
+/** Play rounds until everyone can miss, then answer as told. */
+const answer = (g, right) => {
+  for (let i = 0; i < 60; i++) {
+    if (g.phase === 'shoot') g.endShoot();
+    if (g.phase === 'award') g.next();
+    if (g.active().every((s) => missFor(s, g) !== null)) break;
+    g.skip();
+  }
+  for (const s of g.active()) { const id = s.captain ?? s.id; g.lock(id, right.includes(s.id) ? gapFor(s, g) : missFor(s, g)); }
+};
+
+test('sips: a miss costs one, being right hands one out, being the only one hands out two', () => {
+  const g = bar('together', ['a', 'b', 'c']);
+  answer(g, ['a', 'b']);
+  assert.deepEqual(g.view('c').sips.got, [['c', 1]]);
+  assert.equal(g.view('a').sips.owed, 1);
+  assert.equal(g.give('c', 'a'), false, 'whoever missed has nothing to hand out');
+  assert.equal(g.give('a', 'a'), false, 'not to yourself');
+  assert.ok(g.give('a', 'b'));
+  assert.equal(g.give('a', 'c'), false, 'only the one');
+  assert.equal(g.player('b').drunk, 1);
+  g.next();
+  assert.equal(g.sips, null);
+  answer(g, ['c']);
+  assert.equal(g.view('c').sips.owed, 2);
+});
+
+test('sips: nobody can be handed more than three in a round, and robots stay out of it', () => {
+  const g = bar('together', ['a', 'b', 'c', 'd', 'e', 'bot']);
+  answer(g, ['a', 'b', 'c', 'd', 'bot']);
+  assert.ok(g.give('a', 'e') && g.give('b', 'e') && g.give('c', 'e'));
+  assert.equal(g.give('d', 'e'), false);
+  assert.equal(g.give('d', 'bot'), false);
+  assert.ok(!g.view('d').sips.can.includes('e'));
+  assert.equal(g.player('e').drunk, 4, 'one for the miss and three handed over');
+  assert.equal(g.sips.owed.has('bot'), false);
+});
+
+test('sips: only in party mode, and off unless asked for', () => {
+  const g = make('together', ['a', 'b'], { sips: true });
+  g.start(); g.lock('a', 0); g.lock('b', 0);
+  assert.equal(g.view('a').sips, null);
+  const h = partyGame('together', ['a', 'b']);
+  h.lock('a', 0); h.lock('b', 0);
+  assert.equal(h.view('a').sips, null);
+});
+
+test('sips on one device: whoever had the turn hands them out, and a cover winner gets two', () => {
+  const g = bar('turns', ['a', 'b', 'c']);
+  const who = g.holder();
+  g.lock(who, gapFor(g.player(who), g));
+  assert.equal(g.view(who).sips.giver, who);
+  assert.ok(g.give(who, 'b'));
+  while (g.phase !== 'shoot') { if (g.phase === 'play') g.lock(g.holder(), 0); else g.next(); }
+  ['a', 'b', 'c'].forEach((id) => g.photo(id, JPEG));
+  g.vote('a', g.bonus.order.indexOf('c'));
+  assert.deepEqual([g.view('a').sips.giver, g.view('a').sips.owed], ['c', 2]);
+  assert.ok(g.give('a', 'a') && g.give('a', 'b'));
+});
+
+test('sips in teams: they go to a whole team, and any teammate may hand them out', () => {
+  const g = new Game({ songs: partySongs, settings: { party: true, sips: true, teams: 2, goal: 15 }, rng: seeded(9) });
+  Object.entries({ a: 0, b: 0, c: 1 }).forEach(([id, team]) => g.add({ id, name: id, team }));
+  g.start();
+  answer(g, ['t0']);
+  assert.ok(g.give('a', 't1') && g.give('b', 't1'));
+  assert.equal(g.teams[1].drunk, 3);
 });

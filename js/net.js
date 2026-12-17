@@ -5,8 +5,8 @@
 import { Table } from './session.js';
 import { cleanName, MAX_PLAYERS } from './engine.js';
 
-const PROTOCOL = 1;
-const PREFIX = 'tracklight-v1-';
+const PROTOCOL = 2;
+const PREFIX = 'hitsenta-v2-';
 const PUBLIC_ROOMS = 6;
 const PUBLIC_SEATS = 6;
 const ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ23456789';

@@ -54,6 +54,7 @@ export class Line {
    * ghost    gap holding the unlit track, or null
    * missed   {gap, song} to show where a lost track belonged
    * fresh    id of the song that was just lit
+   * pins     gap -> names of the teammates pointing there
    */
   set(data) {
     this.data = data;
@@ -72,6 +73,7 @@ export class Line {
         this.inner.append(n.el);
       }
       n.el.classList.toggle('fresh', !!it.fresh);
+      if (it.kind === 'ghost') n.el.querySelector('.what').textContent = data.pins?.get(data.ghost) ? `With ${data.pins.get(data.ghost)}` : 'This one goes here';
       it.node = n;
     }
     this.#gapButtons();
@@ -95,13 +97,13 @@ export class Line {
   }
 
   #gapButtons() {
-    const { songs, ghost, pickable, dimmed = [] } = this.data;
+    const { songs, ghost, pickable, dimmed = [], pins = new Map() } = this.data;
     const want = pickable || dimmed.length ? songs.length + 1 : 0;
     while (this.gaps.length > want) this.gaps.pop().remove();
     while (this.gaps.length < want) {
       const g = this.gaps.length, b = el('button', 'gap');
       b.type = 'button';
-      b.append(el('i'));
+      b.append(el('i'), el('span', 'pin'));
       b.addEventListener('click', () => this.onPick(g));
       this.gaps.push(b);
       this.inner.append(b);
@@ -113,7 +115,9 @@ export class Line {
       b.disabled = !pickable || out;
       b.classList.toggle('out', out);
       b.hidden = g === ghost;
-      b.setAttribute('aria-label', out ? `${label}, ruled out` : label);
+      const who = pins.get(g);
+      b.lastChild.textContent = who ?? ''; b.lastChild.hidden = !who;
+      b.setAttribute('aria-label', [label, out && 'ruled out', who && `picked by ${who}`].filter(Boolean).join(', '));
       b.dataset.tip = label;
     });
   }
