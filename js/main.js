@@ -113,9 +113,9 @@ function home(message) {
         invited && row('Play with friends', 'Make your own room', friends),
         row('Quick match', 'Play whoever’s online', online),
         row('Team mode', 'Share a line', () => hostRoom({ teams: 2 })),
-        row('Party mode', 'Dance songs, photo rounds', () => hostRoom({ party: true, goal: 10, seconds: 45 })),
+        row('Party mode', 'Dance songs, photos', () => hostRoom({ party: true, goal: 10, seconds: 45 })),
         row('Share one device', 'Pass it around', passSetup),
-        row('Solo run', store.best ? `Your best is ${store.best}` : 'Three misses and you’re out', solo)),
+        row('Solo run', store.best ? `Your best is ${store.best}` : 'Three misses, you’re out', solo)),
       !invited && h('form', { class: 'field', onsubmit: join, novalidate: true }, h('label', { for: 'code' }, 'Got a room code?'),
         h('div', { class: 'joined' }, code, h('button', { class: 'btn', type: 'submit' }, 'Join room')), codeError))), 'home', 0.6);
 }
