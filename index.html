@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tracklight: the music timeline game</title>
+<meta name="description" content="Hear a song, find its place in time. Play online, with friends, at a party or on your own.">
+<meta name="theme-color" content="#05040f">
+<meta property="og:title" content="Tracklight">
+<meta property="og:description" content="Hear a song. Find its place in time.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.mzstatic.com; media-src 'self' blob:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com https://itunes.apple.com https://*.itunes.apple.com; base-uri 'none'; form-action 'self'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2305040f'/%3E%3Cpath d='M0 10H32M16 10V26' stroke='%23b86bff' stroke-width='5'/%3E%3Cpath d='M0 10H32M16 10V26' stroke='%23fff' stroke-width='1.6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&family=Tilt+Neon&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="scene" aria-hidden="true"></canvas>
+<div id="app"><noscript><main class="wait"><p>Tracklight needs JavaScript to run.</p></main></noscript></div>
+<canvas id="sparks" aria-hidden="true"></canvas>
+
+<dialog id="help" aria-labelledby="help-title">
+  <h2 id="help-title" tabindex="-1" autofocus>How to play</h2>
+  <p>A song plays, but you aren’t told what it is. Your line shows songs you’ve already lit, oldest to newest. Tap the gap where the new one belongs and lock it in.</p>
+  <p>Right place, and it joins your line. Wrong place, and it’s gone. The first to fill their line wins. A song’s year is when that recording first came out, on a single or an album.</p>
+  <h3>Sparks</h3>
+  <p>Type the title or the artist while the song plays. Each one you get earns a spark, and so does being the only player to place a song correctly. Spend one spark to rule out half of the wrong gaps, or three to have the song placed for you.</p>
+  <h3>Party mode</h3>
+  <p>Only party songs, plus cover shoots. A song plays and everyone photographs an album cover for it. Vote for the best one: the winner gets that song on their line.</p>
+  <h3>Solo run</h3>
+  <p>You have three fuses, and every miss blows one. See how long a line you can build.</p>
+  <button class="btn hot" type="button" data-close>Got it</button>
+  <p class="fine">Song previews are provided courtesy of iTunes. Online games connect players directly to each other.</p>
+</dialog>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

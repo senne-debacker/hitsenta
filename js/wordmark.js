@@ -1,0 +1,64 @@
+// The logo: one tube of light that comes in from the left edge of the screen,
+// spells the name, and runs out of the right.
+const NS = 'http://www.w3.org/2000/svg';
+const GLYPH = {
+  T: [68, ['M34 0V100']],
+  R: [60, ['M0 100V0H33a27 27 0 0 1 0 54H0', 'M30 54L60 100']],
+  A: [64, ['M0 100V32a32 32 0 0 1 64 0V100', 'M0 64H64']],
+  C: [60, ['M62 22A31 31 0 0 0 0 31V69A31 31 0 0 0 62 78']],
+  K: [58, ['M0 0V100', 'M56 0L0 58', 'M21 37L58 100']],
+  L: [50, ['M0 0V100H50']],
+  I: [0, ['M0 0V100']],
+  G: [64, ['M63 22A32 32 0 0 0 0 32V68A32 32 0 0 0 64 68V54H38']],
+  H: [62, ['M0 0V100', 'M62 0V100', 'M0 50H62']],
+};
+const GAP = 25;
+
+// Coordinates are moved into place rather than transformed, so that one
+// gradient can run across the whole word.
+function move(path, dx, dy) {
+  return path.replace(/([MLHVAa])([^MLHVAa]*)/g, (_, cmd, args) => {
+    const n = args.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    if (cmd === 'H') n[0] += dx;
+    if (cmd === 'V') n[0] += dy;
+    if (cmd === 'M' || cmd === 'L') { n[0] += dx; n[1] += dy; }
+    if (cmd === 'A') { n[5] += dx; n[6] += dy; }
+    return cmd + n.join(' ');
+  });
+}
+
+export function wordmark(lines, label = 'Tracklight') {
+  const s = document.createElementNS(NS, 'svg');
+  const id = `wm${Math.random().toString(36).slice(2, 7)}`;
+  const PAD = 34, ROW = 152;
+  const widths = lines.map((l) => [...l].reduce((w, ch) => w + GLYPH[ch][0] + GAP, -GAP));
+  const W = Math.max(...widths);
+  let d = '';
+  lines.forEach((l, row) => {
+    let x = (W - widths[row]) / 2;
+    const y = row * ROW;
+    [...l].forEach((ch, i) => {
+      const shift = (p) => `<path d="${move(p, x, y)}" pathLength="1"/>`;
+      d += GLYPH[ch][1].map(shift).join('');
+      if (ch === 'T') {
+        // The crossbars of the first and last T carry the line off screen.
+        const a = row === 0 && i === 0 ? -3000 : x, b = row === lines.length - 1 && i === l.length - 1 ? 4000 : x + 68;
+        d += `<path d="M${a} ${y}H${b}" pathLength="1"/>`;
+      }
+      x += GLYPH[ch][0] + GAP;
+    });
+  });
+  const H = (lines.length - 1) * ROW + 100;
+  const cols = ['#ff7a3d', '#ff5d73', '#ff4fc3', '#b86bff', '#6c7dff', '#35b4ff', '#25e6cf', '#8af05a'];
+  s.setAttribute('viewBox', `${-PAD} ${-PAD} ${W + PAD * 2} ${H + PAD * 2}`);
+  s.setAttribute('role', 'img'); s.setAttribute('aria-label', label);
+  s.setAttribute('class', 'wordmark');
+  s.innerHTML = `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${W}" y2="${H * 0.25}">
+    ${cols.map((c, i) => `<stop offset="${i / 7}" stop-color="${c}"/>`).join('')}</linearGradient>
+    <g id="${id}g">${d}</g></defs>
+    ${[[46, 0.06], [32, 0.1], [23, 0.16]].map(([w, o]) => `<use href="#${id}g" stroke="url(#${id})" stroke-width="${w}" opacity="${o}"/>`).join('')}
+    <use href="#${id}g" stroke="url(#${id})" stroke-width="15"/><use href="#${id}g" stroke="#0b0722" stroke-width="12"/>
+    <use href="#${id}g" stroke="url(#${id})" stroke-width="12" opacity=".68"/><use href="#${id}g" stroke="#fff" stroke-width="4.4" opacity=".4"/>
+    <use href="#${id}g" stroke="#fff" stroke-width="1.5"/>`;
+  return s;
+}
