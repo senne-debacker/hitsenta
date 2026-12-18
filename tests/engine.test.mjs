@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Game, fits, MAX_SPARKS } from '../js/engine.js';
+import { readFile } from 'node:fs/promises';
+import { GENRES, Game, MAX_SPARKS, fits, pool } from '../js/engine.js';
 import { judge } from '../js/match.js';
 
 const songs = Array.from({ length: 160 }, (_, i) => ({ id: i + 1, t: `Song ${i}`, a: `Artist ${i}`, y: 1950 + (i % 76) }));
@@ -100,9 +101,12 @@ test('running out of time counts as a miss for whoever has not locked', () => {
 test('sparks: named once each, capped, and spent on hints', () => {
   const g = make('together', ['a', 'b']);
   g.start();
-  assert.deepEqual(g.guess('a', g.song.t), { title: true, artist: false });
-  assert.deepEqual(g.guess('a', g.song.t), { title: false, artist: false });
-  g.guess('a', g.song.a);
+  assert.deepEqual(g.guess('a', { title: g.song.a, artist: g.song.t }), { title: false, artist: false }, 'each field only counts for itself');
+  assert.deepEqual(g.guess('a', { title: g.song.t }), { title: true, artist: false });
+  assert.deepEqual(g.guess('a', { title: g.song.t, artist: 'nobody at all' }), { title: false, artist: false });
+  assert.deepEqual(g.guess('b', { title: g.song.t, artist: g.song.a }), { title: true, artist: true });
+  assert.deepEqual(g.guess('b', null), { title: false, artist: false });
+  g.guess('a', { artist: g.song.a });
   assert.equal(g.player('a').sparks, 2);
   assert.equal(g.auto('a'), false);
   g.player('a').line = [1951, 1961, 1971, 1981, 1991, 2001, 2011].map((y, i) => ({ id: 900 + i, y }));
@@ -140,6 +144,58 @@ test('only the chosen decades are dealt', () => {
   const g = make('together', ['a'], { decades: [3, 4] });
   g.start();
   for (let i = 0; i < 15; i++) { assert.ok(g.song.y >= 1980 && g.song.y < 2000); g.lock('a', 0); g.last = false; g.next(); }
+});
+
+const kinds = songs.map((s, i) => ({ ...s, g: ['rock', 'pop', 'jazz'][i % 3], ...(i % 2 && { party: 1 }) }));
+const picky = (mode, settings, list = kinds) => { const g = new Game({ songs: list, mode, settings, rng: seeded() }); g.add({ id: 'a', name: 'a' }); g.add({ id: 'b', name: 'b' }); return g; };
+
+test('only the chosen genres are dealt, and nothing chosen means everything', () => {
+  const g = picky('together', { genres: ['rock', 'jazz', 'polka'] });
+  assert.deepEqual(g.settings.genres, ['rock', 'jazz']);
+  g.start();
+  for (let i = 0; i < 30; i++) { assert.notEqual(g.song.g, 'pop'); g.lock('a', 0); g.lock('b', 0); g.last = false; g.next(); }
+  g.phase = 'lobby';
+  g.configure({ genres: [] });
+  assert.equal(pool(kinds, g.settings).length, kinds.length);
+});
+
+test('a choice that leaves too few songs is refused', () => {
+  const few = kinds.map((s, i) => (i < 5 ? { ...s, g: 'latin' } : s));
+  const g = picky('together', { genres: ['pop'] }, few);
+  g.configure({ genres: ['latin'], goal: 5 });
+  assert.deepEqual(g.settings.genres, ['pop']);
+  assert.equal(g.settings.goal, 5);
+});
+
+test('when a small genre runs out the other songs join in', () => {
+  const few = kinds.map((s, i) => ({ ...s, g: i < 16 ? 'latin' : 'pop' }));
+  const g = picky('turns', { genres: ['latin'], goal: 15 }, few);
+  g.start();
+  const seen = [];
+  while (g.phase === 'play') { seen.push(g.song.g); g.lock(g.sides[g.turn].id, rightGap(g, g.sides[g.turn].id)); if (g.last) g.finish(); else g.next(); }
+  assert.equal(g.phase, 'over');
+  assert.ok(g.sides.some((p) => p.line.length >= 15));
+  assert.deepEqual(new Set(seen.slice(0, 14)), new Set(['latin']));
+  assert.ok(seen.includes('pop'));
+});
+
+test('a decade with a single song does not open every game', () => {
+  const lone = kinds.map((s) => ({ ...s, y: s.y >= 2020 && s.id !== 71 ? 2010 : s.y }));
+  let early = 0;
+  for (let n = 1; n <= 40; n++) {
+    let x = n; const g = new Game({ songs: lone, mode: 'solo', rng: () => ((x = (x * 16807) % 2147483647) / 2147483647) });
+    g.add({ id: 'a', name: 'a' }); g.start();
+    const first = [...g.player('a').line, g.song]; for (let i = 0; i < 6; i++) { g.lock('a', 0); g.last = false; g.next(); first.push(g.song); }
+    if (first.some((s) => s.id === 71)) early++;
+  }
+  assert.ok(early < 20, `${early} of 40`);
+});
+
+test('every genre in the song list can fill a game, with a year and a preview for each song', async () => {
+  const real = JSON.parse(await readFile(new URL('../data/songs.json', import.meta.url), 'utf8'));
+  for (const [key, label] of GENRES) assert.ok(real.filter((s) => s.g === key).length >= 30, label);
+  assert.equal(new Set(real.map((s) => s.id)).size, real.length, 'no song twice');
+  for (const s of real) { assert.ok(GENRES.some(([k]) => k === s.g), s.t); assert.ok(s.y >= 1950 && s.y <= 2026, s.t); assert.match(s.p, /^https:\/\/audio-ssl\.itunes\.apple\.com\//); }
 });
 
 test('guesses forgive typos, brackets, accents and "the"', () => {
@@ -289,8 +345,8 @@ test('teams: one shared line, only the captain locks, and the captaincy goes rou
 
 test('teams: anyone can name the song for the team, and only teammates see the pointing', () => {
   const g = teamGame('together', { a: 0, b: 0, c: 1 });
-  assert.equal(g.guess('b', g.song.t).title, true);
-  assert.equal(g.guess('a', g.song.t).title, false, 'the team has already been paid for the title');
+  assert.equal(g.guess('b', { title: g.song.t }).title, true);
+  assert.equal(g.guess('a', { title: g.song.t }).title, false, 'the team has already been paid for the title');
   assert.equal(g.teams[0].sparks, 1);
   assert.equal(g.teams[1].sparks, 0);
   g.point('b', 1);

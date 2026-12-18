@@ -25,7 +25,15 @@ const PHOTO = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
 export const PHOTO_LIMIT = 300000;
 export const DECADES = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
 
+// Each song has one of these. No genre picked means all of them.
+export const GENRES = [['pop', 'Pop'], ['rock', 'Rock'], ['metal', 'Metal'], ['indie', 'Indie'], ['soul', 'Soul'], ['disco', 'Disco'], ['dance', 'Dance'], ['hiphop', 'Hip-hop'], ['latin', 'Latin'], ['country', 'Country'], ['jazz', 'Jazz']];
+export const FEWEST = 15;            // songs a choice must leave to play with
+
 export const decadeOf = (year) => Math.max(0, Math.min(7, Math.floor((year - 1950) / 10)));
+
+/** The songs that fit the chosen genres, decades and mode. */
+export const pool = (songs, { genres = [], decades, party }) =>
+  songs.filter((s) => decades.includes(decadeOf(s.y)) && (!genres.length || genres.includes(s.g)) && (!party || s.party));
 
 /** Can a song from `year` sit in gap `gap` of a line already sorted by year? */
 export function fits(line, gap, year) {
@@ -41,7 +49,7 @@ export class Game {
     this.mode = mode;
     this.rng = rng;
     this.now = now;
-    this.settings = { goal: 10, seconds: mode === 'together' ? 30 : 0, sound: 'all', party: false, sips: false, teams: 0, decades: DECADES.map((_, i) => i) };
+    this.settings = { goal: 10, seconds: mode === 'together' ? 30 : 0, sound: 'all', party: false, sips: false, teams: 0, genres: [], decades: DECADES.map((_, i) => i) };
     this.players = [];
     this.teams = [];
     this.phase = 'lobby';
@@ -62,13 +70,17 @@ export class Game {
     if ([5, 7, 10, 15].includes(next.goal)) s.goal = next.goal;
     if ([0, 20, 30, 45, 60].includes(next.seconds) && !(this.mode === 'together' && !next.seconds)) s.seconds = next.seconds;
     if (['all', 'host'].includes(next.sound)) s.sound = next.sound;
-    if (typeof next.party === 'boolean' && this.mode !== 'solo') s.party = next.party;
     if (typeof next.sips === 'boolean') s.sips = next.sips;
     if ([0, 2, 3, 4].includes(next.teams) && this.mode !== 'solo' && this.phase === 'lobby') { s.teams = next.teams; this.#muster(); }
+    // What to play. A choice that leaves too few songs is refused as a whole.
+    const want = { party: s.party, genres: s.genres, decades: s.decades };
+    if (typeof next.party === 'boolean' && this.mode !== 'solo') want.party = next.party;
+    if (Array.isArray(next.genres)) want.genres = GENRES.map(([k]) => k).filter((k) => next.genres.includes(k));
     if (Array.isArray(next.decades)) {
       const picked = DECADES.map((_, i) => i).filter((i) => next.decades.includes(i));
-      if (picked.length >= 2) s.decades = picked;
+      if (picked.length >= 2) want.decades = picked;
     }
+    if (pool(this.songs, want).length >= FEWEST) Object.assign(s, want);
   }
 
   player(id) { return this.players.find((p) => p.id === id); }
@@ -182,20 +194,18 @@ export class Game {
     if (!this.deck.length) {
       const used = new Set(this.sides.flatMap((p) => p.line.map((s) => s.id)));
       if (this.song) used.add(this.song.id);
-      const open = new Set(this.settings.decades);
+      const fresh = (wish) => pool(this.songs, wish).filter((x) => !used.has(x.id));
+      const s = this.settings;
+      // A long game can use up a small choice. Then drop the genres, rather than stop.
+      let left = fresh(s);
+      if (!left.length) left = fresh({ ...s, genres: [] });
       const piles = new Map();
-      for (const s of this.#shuffle(this.songs.filter((x) => open.has(decadeOf(x.y)) && !used.has(x.id) && (!this.settings.party || x.party)))) {
-        const d = decadeOf(s.y);
-        piles.set(d, [...(piles.get(d) ?? []), s]);
-      }
-      const order = [];
-      while (piles.size) {
-        for (const d of this.#shuffle([...piles.keys()])) {
-          order.push(piles.get(d).pop());
-          if (!piles.get(d).length) piles.delete(d);
-        }
-      }
-      this.deck = order.reverse();
+      for (const x of this.#shuffle(left)) piles.set(decadeOf(x.y), [...(piles.get(decadeOf(x.y)) ?? []), x]);
+      // One from every decade per lap. A decade with only a song or two skips laps,
+      // or the same song would open every game.
+      this.deck = [...piles.values()]
+        .flatMap((pile) => pile.map((x, i) => [x, (i + this.rng()) * Math.max(1, 8 / pile.length)]))
+        .sort((a, b) => b[1] - a[1]).map(([x]) => x);
     }
     return this.deck.pop();
   }
@@ -396,13 +406,13 @@ export class Game {
     return [...votes].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
   }
 
-  /** A typed guess. Each half of the answer pays one spark, once. */
-  guess(id, text) {
+  /** What was typed for the title and for the artist. Each right one pays a spark, once. */
+  guess(id, said) {
     const p = this.#playing(id);
     if (!p) return null;
-    const hit = judge(String(text).slice(0, 80), this.song);
-    const fresh = { title: hit.title && !p.named.title, artist: hit.artist && !p.named.artist };
+    const fresh = {};
     for (const part of ['title', 'artist']) {
+      fresh[part] = !p.named[part] && judge(String(said?.[part] ?? '').slice(0, 80), this.song)[part];
       if (fresh[part]) { p.named[part] = true; p.sparks = Math.min(MAX_SPARKS, p.sparks + 1); }
     }
     return fresh;

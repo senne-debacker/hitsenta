@@ -5,7 +5,7 @@
 import { Table } from './session.js';
 import { cleanName, MAX_PLAYERS } from './engine.js';
 
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 const PREFIX = 'hitsenta-v2-';
 const PUBLIC_ROOMS = 6;
 const PUBLIC_SEATS = 6;

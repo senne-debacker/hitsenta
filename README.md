@@ -12,9 +12,11 @@ A music timeline game for the browser. A song plays, you aren't told what it is,
 - **Share one device**: pass a phone or laptop around, with or without teams.
 - **Solo run**: three fuses, and every miss blows one. How long can your line get?
 
-Name the title or artist while a song plays to earn sparks. One spark rules out half of the wrong gaps, three place the song for you.
+The host picks the **genres and decades** before the game, and so do you before a solo run. With no genre picked, they all play.
 
-After each reveal the host can **play the whole song**, and the game waits until they move on. Songs with a checked YouTube video play that; the others open Apple Music's player, which needs a subscription to play more than the preview.
+Name the song and the artist while it plays to earn sparks, one for each. One spark rules out half of the wrong gaps, three place the song for you.
+
+After each reveal the host can **play the whole song**, and the game waits until they move on. Songs with a checked YouTube video play that; the others open Apple Music's player, which needs a subscription to play more than the preview. There are also links that open the song in Spotify or Apple Music.
 
 ## Put it online
 
@@ -34,7 +36,7 @@ npm test
 
 ## Change the songs
 
-`tools/songs.txt` holds one song per line: `Title | Artist | Year`, with `| party` at the end if it belongs in Party mode. After editing it, look up the previews:
+`tools/songs.txt` holds one song per line: `Title | Artist | Year | genre`, with `party` after the genre if it belongs in Party mode. The genres are `pop`, `rock`, `metal`, `indie`, `soul`, `disco`, `dance`, `hiphop`, `latin`, `country` and `jazz`, and each song has one. After editing it, look up the previews:
 
 ```bash
 node tools/build-songs.mjs
@@ -73,5 +75,6 @@ node tools/check-years.mjs
 - **Players connect directly to each other**, so their browsers learn each other's IP address, as in any peer-to-peer app. That includes strangers in a Quick match.
 - **Photos** go only to the players in the room, are kept in memory, and are never saved. They are redrawn before sending, which removes location data. Public games have no photo rounds.
 - **Song previews** are streamed from Apple's iTunes Search API and are provided courtesy of iTunes. Apple offers them for promoting the music, so keep the Apple Music links in place, and check Apple's terms before using this commercially.
+- **Spotify** is only linked to. Its [developer policy](https://developer.spotify.com/policy) rules out games and quizzes, so the clips can't come from Spotify and its player isn't built in.
 - **Whole songs** load from YouTube or Apple Music only after someone asks for one. From then on, that service can see the visit, as on any page that embeds it.
 - Anyone who opens the browser's developer tools can look up the answer. It's a party game, not a tournament.

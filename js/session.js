@@ -80,7 +80,7 @@ export class Table {
       case 'dim': g.dim(id); break;
       case 'auto': g.auto(id); break;
       case 'guess': {
-        const hit = g.guess(id, msg.text);
+        const hit = g.guess(id, msg);
         if (hit) this.seats.get(g.mode === 'turns' ? this.hostId : id)?.({ t: 'guess', ...hit });
         break;
       }

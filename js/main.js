@@ -6,7 +6,7 @@ import { Disc } from './disc.js';
 import { STAR, yearInk } from './print.js';
 import { Camera } from './camera.js';
 import { CONFETTI, ERAS, INKS } from './palette.js';
-import { AUTO_COST, DIM_COST, FUSES, MAX_PLAYERS, SHOOT_SECONDS, TEAMS, VOTE_SECONDS, cleanName, decadeOf } from './engine.js';
+import { AUTO_COST, DIM_COST, FEWEST, FUSES, GENRES, Game, MAX_PLAYERS, SHOOT_SECONDS, TEAMS, VOTE_SECONDS, cleanName, decadeOf, pool } from './engine.js';
 import { LocalSession } from './session.js';
 import { HostSession, betterRoom, cleanCode, joinByCode, quickMatch } from './net.js';
 
@@ -29,6 +29,9 @@ const store = {
   set name(v) { localStorage.setItem('tl-name', v); },
   get best() { return Number(localStorage.getItem('tl-best') ?? 0); },
   set best(v) { localStorage.setItem('tl-best', String(v)); },
+  /** What was picked for the last solo run. */
+  get solo() { try { return JSON.parse(localStorage.getItem('tl-solo')) ?? {}; } catch { return {}; } },
+  set solo({ genres, decades }) { localStorage.setItem('tl-solo', JSON.stringify({ genres, decades })); },
 };
 
 const ERRORS = {
@@ -72,6 +75,9 @@ const soundControl = () => {
   return h('div', { class: 'sound' }, b, r);
 };
 
+/** A field with its picture and its name inside. */
+const labelled = (input, name, text) => h('div', { class: 'say' }, input, h('label', { for: input.id }, text), icon(name), icon('check'));
+
 function home(message) {
   leave();
   const invited = cleanCode(new URLSearchParams(location.search).get('room'));
@@ -83,7 +89,7 @@ function home(message) {
     input.addEventListener('input', () => { if (p.textContent) say(''); });
     return [p, say];
   };
-  const name = h('input', { id: 'name', maxlength: '16', autocomplete: 'nickname', placeholder: 'Your name', value: store.name, spellcheck: 'false' });
+  const name = h('input', { id: 'name', maxlength: '16', autocomplete: 'nickname', placeholder: ' ', value: store.name, spellcheck: 'false' });
   const [nameError, badName] = problem(name, 'name-error');
   const go = (fn) => (e) => {
     e?.preventDefault();
@@ -92,41 +98,40 @@ function home(message) {
     store.name = cleanName(name.value);
     fn();
   };
-  const code = h('input', { id: 'code', class: 'code-in', maxlength: '4', placeholder: 'ABCD', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false' });
+  const code = h('input', { id: 'code', class: 'code-in', maxlength: '4', placeholder: ' ', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false' });
   const [codeError, badCode] = problem(code, 'code-error');
   code.addEventListener('input', () => { code.value = cleanCode(code.value); });
   const join = go(() => { if (code.value.length < 4) badCode('A room code has four characters.'); else joinRoom(code.value); });
 
-  const row = (title, text, act) => h('button', { class: 'pick', type: 'button', onclick: go(act) }, h('b', {}, title), h('span', {}, text), icon('next'));
-  const friends = () => hostRoom();
+  const mode = (name, text, hint, act, extra) => h('button', { class: 'mode', type: 'button', title: hint, onclick: go(act) }, icon(name), text, extra);
+  const friends = mode('friends', 'Friends', 'Open a room and send the link', () => hostRoom());
+  friends.classList.toggle('hot', !invited);
   show('home', h('main', { class: 'home' },
     h('div', { class: 'hero' }, cd.el),
     h('header', { class: 'corner' }, h('button', { class: 'btn slim', type: 'button', onclick: help }, icon('help'), 'How to play'), soundControl()),
     h('div', { class: 'desk' },
       h('div', {}, h('h1', {}, 'HITSENTA'), h('p', { class: 'tag' }, 'Hear a song. Find its place in time.')),
       message && h('p', { class: 'note', role: 'alert' }, message),
-      h('div', { class: 'field' }, h('label', { for: 'name' }, 'Your name'), name, nameError),
-      invited
-        ? h('button', { class: 'btn hot big', type: 'button', onclick: go(() => joinRoom(invited)) }, `Join room ${invited}`)
-        : h('button', { class: 'btn hot big', type: 'button', onclick: go(friends) }, 'Play with friends'),
-      h('div', { class: 'picks' },
-        invited && row('Play with friends', 'Make your own room', friends),
-        row('Quick match', 'Play whoever’s online', online),
-        row('Team mode', 'Share a line', () => hostRoom({ teams: 2 })),
-        row('Party mode', 'Dance songs, photos', () => hostRoom({ party: true, goal: 10, seconds: 45 })),
-        row('Share one device', 'Pass it around', passSetup),
-        row('Solo run', store.best ? `Your best is ${store.best}` : 'Three misses, you’re out', solo)),
-      !invited && h('form', { class: 'field', onsubmit: join, novalidate: true }, h('label', { for: 'code' }, 'Got a room code?'),
-        h('div', { class: 'joined' }, code, h('button', { class: 'btn', type: 'submit' }, 'Join room')), codeError))), 'home', 0.6);
+      h('div', { class: 'field' }, labelled(name, 'solo', 'Your name'), nameError),
+      invited && h('button', { class: 'btn hot big', type: 'button', onclick: go(() => joinRoom(invited)) }, icon('key'), `Join room ${invited}`),
+      h('div', { class: 'modes' }, friends,
+        mode('bolt', 'Quick match', 'Play whoever’s online', online),
+        mode('shirt', 'Teams', 'Two to four teams, one line each', () => hostRoom({ teams: 2 })),
+        mode('party', 'Party', 'Dance songs, and photos you take yourselves', () => hostRoom({ party: true, goal: 10, seconds: 45 })),
+        mode('phone', 'One device', 'Pass it around the table', passSetup),
+        mode('headphones', 'Solo', 'Three misses and you’re out', soloSetup, store.best > 0 && h('small', { 'aria-label': `Your best is ${store.best}` }, icon('trophy'), store.best))),
+      !invited && h('form', { class: 'field', onsubmit: join, novalidate: true },
+        h('div', { class: 'joined' }, labelled(code, 'key', 'Room code'), h('button', { class: 'btn', type: 'submit' }, icon('arrow'), 'Join')), codeError))), 'home', 0.6);
 }
 
+for (const e of document.querySelectorAll('[data-icon]')) e.prepend(icon(e.dataset.icon));
 function help() {
   const d = document.getElementById('help');
   d.showModal();
 }
 
 function busy(text) {
-  show('busy', h('main', { class: 'wait' }, h('div', { class: 'hero' }, cd.el), h('p', { role: 'status' }, text), h('button', { class: 'btn', type: 'button', onclick: () => home() }, 'Cancel')), 'home', 0.6);
+  show('busy', h('main', { class: 'wait' }, h('div', { class: 'hero' }, cd.el), h('p', { role: 'status' }, text), h('button', { class: 'btn', type: 'button', onclick: () => home() }, icon('cross'), 'Cancel')), 'home', 0.6);
   Object.assign(cd, { busy: true, idle: 0.6 });
 }
 
@@ -155,12 +160,26 @@ function local(mode, names, settings) {
   session.open(receive);
   session.send({ t: 'start' });
 }
-const solo = () => local('solo', [store.name], {});
+
+function soloSetup() {
+  const { settings } = new Game({ songs, mode: 'solo', settings: store.solo });
+  const panel = h('div', { class: 'settings' });
+  const paint = () => panel.replaceChildren(...settingRows(settings, true, (patch) => { Object.assign(settings, patch); paint(); }, 'solo'));
+  paint();
+  show('setup', h('main', { class: 'lobby' },
+    topbar(),
+    h('section', { class: 'lobby-a' }, h('h2', {}, 'Solo'),
+      h('ul', { class: 'rules' },
+        h('li', {}, icon('fuse'), 'Three misses and you’re out'),
+        store.best > 0 && h('li', {}, icon('trophy'), `Your best is ${store.best}`))),
+    h('section', { class: 'lobby-b' }, panel,
+      h('div', { class: 'lobby-go' }, h('button', { class: 'btn hot wide', type: 'button', onclick: () => { deck.unlock(); store.solo = settings; local('solo', [store.name], settings); } }, icon('play'), 'Start playing')))), 'stage', 0.6);
+}
 
 const teamMark = (k) => [icon(MARKS[k]), TEAMS[k]];
 
 function passSetup() {
-  const settings = { goal: 7, seconds: 0, party: false, sips: false, teams: 0, decades: ERAS.map((_, i) => i) };
+  const settings = { goal: 7, seconds: 0, party: false, sips: false, teams: 0, genres: [], decades: ERAS.map((_, i) => i) };
   const names = h('ol', { class: 'names' });
   const seat = new Map();   // row -> team
   const badge = (row) => {
@@ -193,7 +212,7 @@ function passSetup() {
         if (settings.teams && new Set(rows.map((r) => r.team)).size < 2) { toast('Put someone on a second team first.'); return; }
         deck.unlock();
         local('turns', rows, settings);
-      } }, 'Start playing')))), 'stage', 0.6);
+      } }, icon('play'), 'Start playing')))), 'stage', 0.6);
 }
 
 const topbar = (...extra) => h('header', { class: 'bar' },
@@ -201,21 +220,16 @@ const topbar = (...extra) => h('header', { class: 'bar' },
 
 // ---------------------------------------------------------------- settings and lobby
 
-function settingRows(s, editable, change, mode) {
-  const choice = (label, key, options, hint) => h('fieldset', { disabled: !editable }, h('legend', {}, label),
-    h('div', { class: 'seg' }, options.map(([v, text]) => h('button', { type: 'button', 'aria-pressed': String(s[key] === v), onclick: () => change({ [key]: v }) }, text))),
-    hint && h('p', {}, hint));
-  return [
-    !view?.isPublic && choice('Game', 'party', [[false, 'Classic'], [true, 'Party']],
-      s.party ? `Party songs only, plus a cover shoot every ${mode === 'turns' ? 'two laps' : 'third round'}: ${mode === 'turns' && s.teams ? 'each team' : 'everyone'} photographs an album cover for the song, and the best one wins it.` : null),
-    !view?.isPublic && s.party && choice('Sips', 'sips', [[false, 'Off'], [true, 'On']],
-      s.sips ? `Miss and ${s.teams ? 'your team takes' : 'you take'} a sip. Get it right and you hand one out${mode === 'turns' ? '' : ', or two if nobody else did'}. Any drink counts.` : null),
-    !view?.isPublic && choice('Teams', 'teams', [[0, 'Off'], [2, '2'], [3, '3'], [4, '4']],
-      s.teams ? (mode === 'turns' ? 'Each team shares one line and takes turns with the device.' : 'Each team shares one line. Everyone can guess and point, and a new captain locks in each round.') : null),
-    choice('Songs to win', 'goal', [[5, '5'], [7, '7'], [10, '10'], [15, '15']]),
-    choice('Time per song', 'seconds', [...(mode === 'turns' ? [[0, 'No limit']] : []), [20, '20s'], [30, '30s'], [45, '45s'], [60, '60s']]),
-    mode !== 'turns' && choice('Music plays on', 'sound', [['all', 'Every device'], ['host', 'Host only']]),
-    h('fieldset', { disabled: !editable }, h('legend', {}, 'Decades'),
+function settingRows(s, editable, apply, mode) {
+  const found = (patch) => pool(songs, { ...s, ...patch }).length;
+  const change = (patch) => { const n = found(patch); if (n < FEWEST) toast(`Only ${n} songs fit that. Add a genre or a decade.`); else apply(patch); };
+  // With nothing picked every genre plays, so one tap is enough to hear only that one.
+  const genre = (key, label, on, next) => h('button', { type: 'button', 'aria-pressed': String(on), onclick: () => change({ genres: next }) }, icon(key), label);
+  const whatToPlay = [
+    h('fieldset', { disabled: !editable }, h('legend', {}, icon('headphones'), 'Genre', h('small', {}, `${found({})} songs`)),
+      h('div', { class: 'genres' }, genre('all', 'All', !s.genres.length, []),
+        GENRES.map(([key, label]) => { const on = s.genres.includes(key); return genre(key, label, on, on ? s.genres.filter((g) => g !== key) : [...s.genres, key]); }))),
+    h('fieldset', { disabled: !editable }, h('legend', {}, icon('calendar'), 'Decades'),
       h('div', { class: 'eras' }, ERAS.map((e, i) => {
         const on = s.decades.includes(i);
         return h('button', { type: 'button', style: { '--c': e.hex }, 'aria-pressed': String(on), onclick: () => {
@@ -223,6 +237,22 @@ function settingRows(s, editable, change, mode) {
           if (next.length < 2) toast('Keep at least two decades on.'); else change({ decades: next });
         } }, e.label);
       }))),
+  ];
+  if (mode === 'solo') return whatToPlay;
+  const choice = (name, label, key, options, hint) => h('fieldset', { disabled: !editable }, h('legend', {}, icon(name), label),
+    h('div', { class: 'seg' }, options.map(([v, text, pic]) => h('button', { type: 'button', 'aria-pressed': String(s[key] === v), onclick: () => change({ [key]: v }) }, pic && icon(pic), text))),
+    hint && h('p', {}, hint));
+  return [
+    !view?.isPublic && choice('note', 'Game', 'party', [[false, 'Classic', 'vinyl'], [true, 'Party', 'party']],
+      s.party ? `Party songs only, plus a cover shoot every ${mode === 'turns' ? 'two laps' : 'third round'}: ${mode === 'turns' && s.teams ? 'each team' : 'everyone'} photographs an album cover for the song, and the best one wins it.` : null),
+    !view?.isPublic && s.party && choice('sip', 'Sips', 'sips', [[false, 'Off'], [true, 'On']],
+      s.sips ? `Miss and ${s.teams ? 'your team takes' : 'you take'} a sip. Get it right and you hand one out${mode === 'turns' ? '' : ', or two if nobody else did'}. Any drink counts.` : null),
+    ...whatToPlay,
+    !view?.isPublic && choice('shirt', 'Teams', 'teams', [[0, 'Off'], [2, '2'], [3, '3'], [4, '4']],
+      s.teams ? (mode === 'turns' ? 'Each team shares one line and takes turns with the device.' : 'Each team shares one line. Everyone can guess and point, and a new captain locks in each round.') : null),
+    choice('trophy', 'Songs to win', 'goal', [[5, '5'], [7, '7'], [10, '10'], [15, '15']]),
+    choice('timer', 'Time per song', 'seconds', [...(mode === 'turns' ? [[0, 'No limit']] : []), [20, '20s'], [30, '30s'], [45, '45s'], [60, '60s']]),
+    mode !== 'turns' && choice('sound', 'Music plays on', 'sound', [['all', 'Every device', 'phone'], ['host', 'Host only', 'speaker']]),
   ].filter(Boolean);
 }
 
@@ -257,7 +287,7 @@ function lobby() {
     const mine = view.players.find((p) => p.id === session?.me)?.team;
     people.replaceChildren(...(view.teams
       ? view.teams.flatMap((t) => [
-        h('li', { class: 'team-head' }, h('b', {}, ...teamMark(t.k)), t.k !== mine && h('button', { class: 'btn slim', type: 'button', onclick: () => session.send({ t: 'team', team: t.k }) }, 'Join')),
+        h('li', { class: 'team-head' }, h('b', {}, ...teamMark(t.k)), t.k !== mine && h('button', { class: 'btn slim', type: 'button', onclick: () => session.send({ t: 'team', team: t.k }) }, icon('arrow'), 'Join')),
         ...(t.members.length ? view.players.filter((p) => p.team === t.k).map(person) : [h('li', { class: 'empty' }, 'Nobody yet')])])
       : view.players.map(person)),
     host ? h('li', { class: 'add' },
@@ -267,7 +297,7 @@ function lobby() {
     const humans = view.players.filter((p) => !p.bot).length;
     const crews = view.teams ? view.teams.filter((t) => t.members.length).length : n;
     actions.replaceChildren(...(host
-      ? [h('button', { class: 'btn hot wide', type: 'button', disabled: crews < 2, onclick: () => session.send({ t: 'start' }) }, 'Start the game'),
+      ? [h('button', { class: 'btn hot wide', type: 'button', disabled: crews < 2, onclick: () => session.send({ t: 'start' }) }, icon('play'), 'Start the game'),
         h('p', {}, n < 2 ? 'You need at least two players. Robots count.' : crews < 2 ? 'Put someone on a second team to start.' : view.settings.party && humans < 3 ? 'Cover shoots are best with three or more people, so there’s a vote to win.' : '')]
       : [h('p', { class: 'starting' }, view.isPublic ? '' : 'Waiting for the host to start.')]));
   };
@@ -316,12 +346,20 @@ function game() {
   show('game', h('main', { class: 'game' }, topbar(ui.round), ui.strip, ui.stage, ui.line, ui.foot), 'secret', innerWidth < 720 ? 0.5 : 0.6);
   const line = new Line(ui.line, choose);
 
-  const guess = h('input', { placeholder: 'Name the title or artist', maxlength: '80', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Name the title or artist', enterkeyhint: 'send' });
-  const guessForm = h('form', { class: 'guess joined', onsubmit: (e) => { e.preventDefault(); if (guess.value.trim()) session.send({ t: 'guess', text: guess.value }); } },
-    guess, h('button', { class: 'btn', type: 'submit' }, 'Guess'));
-  const heard = h('p', { class: 'heard', role: 'status' });
-  const dim = h('button', { class: 'power', type: 'button', onclick: () => session.send({ t: 'dim' }) }, 'Rule out half', h('span', { class: 'cost' }, icon('spark'), DIM_COST));
-  const auto = h('button', { class: 'power', type: 'button', onclick: () => session.send({ t: 'auto' }) }, 'Place it for me', h('span', { class: 'cost' }, icon('spark'), AUTO_COST));
+  // A field for each spark. Once it is right it shows the full answer and a tick.
+  const said = {};
+  for (const [part, label] of [['title', 'Song'], ['artist', 'Artist']]) {
+    const input = h('input', { id: `say-${part}`, placeholder: ' ', maxlength: '80', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'send', 'aria-describedby': 'heard',
+      oninput: () => { input.removeAttribute('aria-invalid'); if (miss) { miss = ''; paintHeard(); } } });
+    said[part] = { input, box: labelled(input, part === 'title' ? 'note' : 'mic', label) };
+  }
+  const open = () => Object.keys(said).filter((part) => !view.mine.named[part]);
+  const guessBtn = h('button', { class: 'btn', type: 'submit' }, icon('arrow'), h('span', {}, 'Guess'));
+  const guessForm = h('form', { class: 'guess', onsubmit: sayIt }, said.title.box, said.artist.box, guessBtn);
+  const heard = h('p', { class: 'heard', id: 'heard', role: 'status' });
+  let asked = [], miss = '';
+  const dim = h('button', { class: 'power', type: 'button', onclick: () => session.send({ t: 'dim' }) }, icon('half'), h('span', { class: 'cost' }, icon('spark'), DIM_COST), h('span', { class: 'does' }, 'Rule out half'));
+  const auto = h('button', { class: 'power', type: 'button', onclick: () => session.send({ t: 'auto' }) }, icon('wand'), h('span', { class: 'cost' }, icon('spark'), AUTO_COST), h('span', { class: 'does' }, 'Place it for me'));
   const purse = h('p', { class: 'purse' });
   const lockBtn = h('button', { class: 'btn hot lock', type: 'button', onclick: lockIn }, 'Lock it in');
   const pour = h('div', { class: 'pour' }), whole = h('div', { class: 'whole' });
@@ -329,6 +367,20 @@ function game() {
 
   function choose(g) { if (view.phase !== 'play' || view.mine?.locked || view.mine?.waiting) return; pick = g; deck.fx('pick'); if (view.teams && view.mode === 'together') session.send({ t: 'point', gap: g }); paintLine('ghost'); paintFoot(); }
   function lockIn() { if (pick == null || view.phase !== 'play' || view.mine.locked || !leading()) return; deck.fx('lock'); session.send({ t: 'lock', gap: pick }); }
+
+  function sayIt(e) {
+    e.preventDefault();
+    asked = open().filter((part) => said[part].input.value.trim());
+    if (asked.length) session.send({ t: 'guess', ...Object.fromEntries(asked.map((part) => [part, said[part].input.value])) });
+    else said[open()[0]]?.input.focus();
+  }
+  function paintHeard() {
+    const { title, artist } = view.mine.named, who = view.teams ? 'Your team' : 'You';
+    heard.textContent = miss || (title && artist ? `${who} named the song and the artist.`
+      : title ? `${who} got the song. The artist is worth another spark.`
+        : artist ? `${who} got the artist. The song is worth another spark.`
+          : 'Each one you get right earns a spark.');
+  }
 
   function paintLine(focus) {
     const me = meNow(), lit = me.line.map((id) => byId.get(id)).filter(Boolean);
@@ -359,7 +411,8 @@ function game() {
     if (solo) {
       const p = view.players[0];
       ui.strip.replaceChildren(h('li', {}, h('span', { class: 'fuses', role: 'img', 'aria-label': `${p.fuses} fuses left` }, Array.from({ length: FUSES }, (_, i) => h('i', { class: i < p.fuses ? 'ok' : 'blown' }, icon('fuse')))),
-        h('span', { class: 'nm' }, `${p.line.length} lit`), store.best ? h('small', {}, `best ${store.best}`) : null));
+        h('span', { class: 'tally', role: 'img', 'aria-label': `${p.line.length} on your line` }, icon('note'), p.line.length),
+        store.best > 0 && h('span', { class: 'tally off', role: 'img', 'aria-label': `Your best is ${store.best}` }, icon('trophy'), store.best)));
       return;
     }
     const sent = view.phase === 'shoot' ? view.bonus.sent : view.phase === 'vote' ? view.bonus.voted : null;
@@ -386,23 +439,24 @@ function game() {
     const me = meNow(), m = view.mine, playing = view.phase === 'play' && !m?.waiting;
     ui.foot.hidden = !playing;
     if (!playing) return;
-    const both = m.named.title && m.named.artist;
-    guessForm.hidden = both;
-    purse.replaceChildren(icon('spark'), h('b', {}, me.sparks), me.sparks === 1 ? ' spark' : ' sparks');
+    for (const [part, { input, box }] of Object.entries(said)) {
+      const got = m.named[part];
+      box.classList.toggle('done', got);
+      input.readOnly = got;
+      if (got) { input.value = part === 'title' ? song().t : song().a; input.removeAttribute('aria-invalid'); }
+    }
+    guessBtn.hidden = m.named.title && m.named.artist;
+    purse.replaceChildren(h('b', {}, icon('spark'), me.sparks), h('span', { class: 'does' }, me.sparks === 1 ? 'spark' : 'sparks'));
     dim.disabled = m.locked || m.dimmed.length > 0 || me.sparks < DIM_COST || me.line.length < 2;
     auto.disabled = m.locked || me.sparks < AUTO_COST;
     dim.hidden = auto.hidden = !leading();
     const left = sides().filter((p) => p.online && !p.waiting && !p.locked).length;
     const online = view.teams && view.mode === 'together';
     lockBtn.disabled = m.locked || pick == null || !leading();
-    lockBtn.textContent = m.locked ? (left ? `Locked. Waiting for ${left} more` : 'Locked')
+    lockBtn.replaceChildren(icon(m.locked ? 'check' : pick == null || !leading() ? 'tap' : 'lock'), m.locked ? (left ? `Locked. Waiting for ${left} more` : 'Locked')
       : !leading() ? (pick == null ? `Tap a gap to show ${captain()}` : `${captain()} locks it in`)
-        : pick == null ? (online ? 'You’re captain. Tap a gap' : 'Tap a gap on your line') : online ? 'Lock it in for your team' : 'Lock it in';
-    const got = [m.named.title && 'title', m.named.artist && 'artist'].filter(Boolean);
-    const who = view.teams ? 'Your team' : 'You';
-    if (both) heard.textContent = `${who} named the title and the artist.`;
-    else if (got.length) heard.textContent = `${who} got the ${got[0]}. The ${got[0] === 'title' ? 'artist' : 'title'} is worth another spark.`;
-    else if (!heard.dataset.miss) heard.textContent = 'Each one you get right earns a spark.';
+        : pick == null ? (online ? 'You’re captain. Tap a gap' : 'Tap a gap on your line') : online ? 'Lock it in for your team' : 'Lock it in');
+    paintHeard();
     if (!ui.foot.children.length) ui.foot.append(h('div', { class: 'naming' }, guessForm, heard), h('div', { class: 'powers' }, purse, dim, auto), lockBtn);
   }
 
@@ -415,7 +469,8 @@ function game() {
     if (k === key) { if (view.phase === 'reveal') paintAfter(); return paintTrouble(); }
     key = k;
     if (view.phase === 'play') {
-      guess.value = ''; heard.dataset.miss = '';
+      miss = '';
+      for (const { input } of Object.values(said)) { input.value = ''; input.removeAttribute('aria-invalid'); }
       ui.stage.className = 'stage listening';
       ui.stage.replaceChildren(ui.ringBox, ui.clock, ui.trouble);
       paintTrouble();
@@ -433,7 +488,7 @@ function game() {
       view.mine?.waiting && view.phase === 'play' && h('p', {}, 'You’re in from the next song.'),
       !listening() && h('p', {}, `Music is playing on ${host}’s device.`),
       deck.state === 'failed' && h('p', {}, 'This song won’t load.'),
-      deck.state === 'failed' && isBoss() && h('button', { class: 'btn slim', type: 'button', onclick: () => session.send({ t: 'skip' }) }, 'Skip it'),
+      deck.state === 'failed' && isBoss() && h('button', { class: 'btn slim', type: 'button', onclick: () => session.send({ t: 'skip' }) }, icon('skip'), 'Skip it'),
     ].filter(Boolean));
   }
 
@@ -446,7 +501,7 @@ function game() {
     return 'Next song';
   };
   const nextButton = () => (isBoss()
-    ? h('button', { class: 'btn hot', type: 'button', onclick: () => session.send({ t: 'next' }) }, nextLabel(), h('span', { class: 'count' }))
+    ? h('button', { class: 'btn hot', type: 'button', onclick: () => session.send({ t: 'next' }) }, icon(view.last ? 'trophy' : 'skip'), nextLabel(), h('span', { class: 'count' }))
     : h('p', { class: 'soon' }, view.last ? 'Final result' : 'Next song', h('span', { class: 'count' })));
 
   // ---- after the answer: sips, and the whole song
@@ -464,7 +519,7 @@ function game() {
     pour.replaceChildren(...[
       lines.length > 0 && h('p', { class: 'drink' }, icon('sip'), lines.join(' ')),
       b.owed > 0 && h('div', { class: 'give' }, h('p', {}, shared ? `${nameOf(b.giver)} hands out ${sipCount(b.owed)}:` : `Hand out ${sipCount(b.owed)}:`),
-        b.can.map((id) => h('button', { class: 'btn slim', type: 'button', onclick: () => { deck.fx('pick'); session.send({ t: 'give', to: id }); } }, nameOf(id)))),
+        b.can.map((id) => h('button', { class: 'btn slim', type: 'button', onclick: () => { deck.fx('pick'); session.send({ t: 'give', to: id }); } }, icon('sip'), nameOf(id)))),
     ].filter(Boolean));
   }
 
@@ -491,11 +546,23 @@ function game() {
     ui.stage.classList.toggle('whole-on', playing === view.track);
     const can = listening() && playing !== view.track && (isBoss() || view.held);
     const b = ui.stage.querySelector('.hear');
-    if (b) { b.hidden = !can; b.textContent = isBoss() ? 'Play the whole song' : 'Play it here too'; }
+    if (b) { b.hidden = !can; b.lastChild.textContent = isBoss() ? 'Play the whole song' : 'Play it here too'; }
     const soon = ui.stage.querySelector('.soon');
     if (soon && view.held && !soon.dataset.held) { soon.dataset.held = '1'; soon.textContent = `${nameOf(view.host)} is playing the whole song.`; }
   }
-  const hearButton = () => h('button', { class: 'btn hear', type: 'button', onclick: () => { if (isBoss()) session.send({ t: 'hold' }); openWhole(); } }, 'Play the whole song');
+  const hearButton = () => h('button', { class: 'btn hear', type: 'button', onclick: () => { if (isBoss()) session.send({ t: 'hold' }); openWhole(); } }, icon('play'), h('span', {}, 'Play the whole song'));
+
+  // Plain links: they open the song in that app, and the game waits.
+  const away = () => {
+    deck.stop();
+    if (!isBoss()) return;
+    session.send({ t: 'hold' });
+    if (view.mode === 'together' && matchMedia('(pointer: coarse)').matches) toast('Come straight back, because your phone runs this room.');
+  };
+  const elsewhere = (s) => h('div', { class: 'apps' }, [
+    ['spotify', 'Spotify', `https://open.spotify.com/search/${encodeURIComponent(`${s.a} ${s.t}`)}`],
+    ['apple', 'Apple Music', s.url],
+  ].map(([name, text, href]) => h('a', { class: 'btn ghost', href, target: '_blank', rel: 'noopener', 'aria-label': `Open in ${text}`, onclick: away }, icon(name), text)));
 
   const cover = (s) => h('img', { class: 'art', alt: '', src: s.art.replace('100x100', '400x400'), width: 200, height: 200 });
 
@@ -516,7 +583,7 @@ function game() {
     ui.stage.replaceChildren(
       h('div', { class: 'disc' }, cd.copy(innerWidth < 720 ? 300 : 520), cover(s)), whole,
       h('div', { class: 'facts' }, year, h('h2', {}, s.t), h('p', { class: 'by' }, s.a), h('p', { class: 'verdict' }, icon(r?.ok ? 'check' : 'cross'), said), pour,
-        h('div', { class: 'act' }, nextButton(), hearButton(), h('a', { class: 'btn ghost', href: s.url, target: '_blank', rel: 'noopener' }, 'Apple Music', icon('out')))));
+        h('div', { class: 'act' }, nextButton(), hearButton()), elsewhere(s)));
     if (!calm.matches) {
       const from = performance.now(), start = s.y + (Math.random() < 0.5 ? -23 : 23);
       const spin = (t) => { const k = Math.min(1, (t - from) / 620), e = 1 - (1 - k) ** 3; year.textContent = Math.round(start + (s.y - start) * e); if (k < 1 && year.isConnected) requestAnimationFrame(spin); };
@@ -559,12 +626,12 @@ function game() {
       try { shot.data = await Camera.fromFile(file.files[0]); camera?.stop(); taken(); } catch { hint.textContent = 'That file isn’t a photo this browser can open.'; }
       file.value = '';
     };
-    const choosePhoto = () => h('button', { class: 'btn', type: 'button', onclick: () => file.click() }, 'Choose a photo');
+    const choosePhoto = () => h('button', { class: 'btn', type: 'button', onclick: () => file.click() }, icon('photo'), 'Choose a photo');
     const empty = () => {
       frame.className = 'frame';
       frame.replaceChildren(icon('camera'));
       hint.textContent = 'Anything goes: a face, a shoe, the fridge.';
-      keys.replaceChildren(Camera.supported ? h('button', { class: 'btn hot', type: 'button', onclick: open }, 'Open the camera') : '', choosePhoto());
+      keys.replaceChildren(Camera.supported ? h('button', { class: 'btn hot', type: 'button', onclick: open }, icon('camera'), 'Open the camera') : '', choosePhoto());
     };
     const open = async () => {
       hint.textContent = '';
@@ -584,15 +651,15 @@ function game() {
       frame.replaceChildren(still);
       hint.textContent = '';
       keys.replaceChildren(
-        h('button', { class: 'btn hot', type: 'button', onclick: () => session.send({ t: 'photo', by: by.id, data: shot.data }) }, 'Use this cover'),
-        h('button', { class: 'btn', type: 'button', onclick: () => { shot.data = null; if (Camera.supported) open(); else empty(); } }, 'Retake'));
+        h('button', { class: 'btn hot', type: 'button', onclick: () => session.send({ t: 'photo', by: by.id, data: shot.data }) }, icon('check'), 'Use this cover'),
+        h('button', { class: 'btn', type: 'button', onclick: () => { shot.data = null; if (Camera.supported) open(); else empty(); } }, icon('again'), 'Retake'));
     };
     if (sent) {
       still.src = shot.data ?? '';
       frame.className = 'frame taken';
       frame.replaceChildren(shot.data ? still : icon('check'));
       keys.replaceChildren(h('p', { class: 'waiting' }, waitingText()));
-      if (isBoss()) keys.append(h('button', { class: 'btn', type: 'button', onclick: () => session.send({ t: 'hurry' }) }, 'Vote now'));
+      if (isBoss()) keys.append(h('button', { class: 'btn', type: 'button', onclick: () => session.send({ t: 'hurry' }) }, icon('skip'), 'Vote now'));
     } else { shot.data = null; empty(); }
     ui.stage.replaceChildren(
       h('div', { class: 'viewfinder' }, frame, ui.clock),
@@ -626,7 +693,7 @@ function game() {
         h('h2', {}, one ? `${list(names)} ${names.length > 1 ? 'win' : 'wins'} the cover shoot` : names.length ? `${list(names)} tie` : b.count ? 'Nobody voted' : 'No covers this time'),
         h('p', { class: 'verdict' }, one ? `The song is now lit on ${team ? `${team}’s` : 'their'} line.` : names.length ? (view.teams ? 'Two sparks for each team.' : 'Two sparks each.') : 'The song goes back in the box.'),
         h('div', { class: 'rest' }, order.filter((o) => !o.won).map((o) => h('figure', {}, h('img', { src: photos.get(o.i) ?? '', alt: '' }), h('figcaption', {}, nameOf(o.id)), view.mode !== 'turns' && h('figcaption', {}, o.votes === 1 ? '1 vote' : `${o.votes} votes`)))), pour,
-        h('div', { class: 'act' }, nextButton(), hearButton())));
+        h('div', { class: 'act' }, nextButton(), hearButton()), elsewhere(s)));
     scene.reveal(era, one);
     deck.fx(names.length ? 'lit' : 'miss');
     if (names.length) setTimeout(() => burst(ui.stage.querySelector('.winners'), 30), 100);
@@ -658,10 +725,20 @@ function game() {
     paintStrip(); paintStage(); paintLine(newSong ? (view.phase === 'reveal' ? (meNow().result?.ok ? `s${view.track}` : 'missed') : null) : null); paintFoot();
   };
   screen.guess = (hit) => {
-    const n = (hit.title ? 1 : 0) + (hit.artist ? 1 : 0);
-    heard.dataset.miss = n ? '' : '1';
-    if (n) { guess.value = ''; deck.fx('spark'); burst(purse, 16 * n); paintFoot(); }
-    else { heard.textContent = 'Not it. Try again.'; deck.fx('nope'); guessForm.classList.remove('shake'); void guessForm.offsetWidth; guessForm.classList.add('shake'); guess.select(); }
+    const right = asked.filter((part) => hit[part]), wrong = asked.filter((part) => !hit[part] && !view.mine.named[part]);
+    const name = { title: 'song', artist: 'artist' };
+    miss = wrong.length === 2 ? 'Neither one is right. Try again.'
+      : wrong.length ? `${right.length ? `Got the ${name[right[0]]}. ` : ''}That’s not the ${name[wrong[0]]}. Try again.` : '';
+    if (right.length) { deck.fx('spark'); burst(purse, 16 * right.length); } else if (wrong.length) deck.fx('nope');
+    for (const part of wrong) {
+      const { input, box } = said[part];
+      input.setAttribute('aria-invalid', 'true');
+      box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');
+    }
+    // Carry on typing where there is still a spark to earn.
+    const next = wrong[0] ?? open().find((part) => !right.includes(part));
+    if (next) { said[next].input.focus(); said[next].input.select(); }
+    paintHeard();
   };
   screen.frame = (dt, levels) => {
     line.draw(dt);
@@ -703,8 +780,8 @@ function over() {
       h('p', {}, solo ? (record ? 'That’s your longest line yet.' : `Your best is ${store.best}.`) : `${crew ? `${crew}: ` : ''}${star.line.length} songs, from ${byId.get(star.line[0])?.y} to ${byId.get(star.line.at(-1))?.y}.`),
       !solo && h('ol', { class: `ranks${sips ? ' with-sips' : ''}` }, ranked.map((p) => h('li', {}, h('span', { class: 'nm' }, ...(view.teams ? teamMark(p.k) : [p.name])), h('span', { class: 'pips' }, p.line.map((id) => h('i', { class: 'on', style: { '--c': ERAS[decadeOf(byId.get(id).y)].hex } }))), h('b', {}, p.line.length), sips && h('span', { class: 'drunk', role: 'img', 'aria-label': p.drunk === 1 ? '1 sip' : `${p.drunk} sips` }, icon('sip'), p.drunk)))),
       h('div', { class: 'act' },
-        host ? h('button', { class: 'btn hot', type: 'button', onclick: () => { deck.unlock(); session.send({ t: 'again' }); if (view.mode !== 'together') session.send({ t: 'start' }); } }, solo ? 'Run again' : 'Play again') : h('p', { class: 'soon' }, 'Waiting for the host to start another.'),
-        h('button', { class: 'btn', type: 'button', onclick: () => home() }, 'Back to the start'))),
+        host ? h('button', { class: 'btn hot', type: 'button', onclick: () => { deck.unlock(); session.send({ t: 'again' }); if (view.mode !== 'together') session.send({ t: 'start' }); } }, icon('again'), solo ? 'Run again' : 'Play again') : h('p', { class: 'soon' }, 'Waiting for the host to start another.'),
+        h('button', { class: 'btn', type: 'button', onclick: () => home() }, icon('home'), 'Back to the start'))),
     box), 'home', 0.6);
   const line = new Line(box, () => {});
   line.set({ songs: star.line.map((id) => byId.get(id)), ghost: null, pickable: false });

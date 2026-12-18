@@ -3,6 +3,7 @@
 //   node tools/build-songs.mjs            add anything missing
 //   node tools/build-songs.mjs --refresh  look every track up again
 import { readFile, writeFile } from 'node:fs/promises';
+import { GENRES } from '../js/engine.js';
 import { fold } from '../js/match.js';
 
 const here = (p) => new URL(p, import.meta.url);
@@ -11,14 +12,14 @@ const refresh = process.argv.includes('--refresh');
 
 const wanted = (await readFile(here('songs.txt'), 'utf8')).split('\n')
   .map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
-  .map((l) => { const [t, a, y, tag] = l.split('|').map((s) => s.trim()); return { t, a, y: +y, ...(tag === 'party' && { party: 1 }) }; });
+  .map((l) => { const [t, a, y, tags = ''] = l.split('|').map((s) => s.trim()), [g, party] = tags.split(/\s+/); if (!GENRES.some(([k]) => k === g)) throw new Error(`Unknown genre "${g}": ${l}`); return { t, a, y: +y, g, ...(party === 'party' && { party: 1 }) }; });
 
 let done = [];
 try { done = JSON.parse(await readFile(here('../data/songs.json'), 'utf8')); } catch {}
 const key = (s) => `${s.t}|${s.a}`;
 const have = new Map(refresh ? [] : done.map((s) => [key(s), s]));
 
-const OFF = /\b(live|remix|mix|karaoke|re-?record\w*|taylor'?s version|acoustic|demo|instrumental|sped up|slowed|tribute|cover|made famous|originally|version|edit|unplugged|orchestra|dub|reprise|session|mono)\b/i;
+const OFF = /\b(live|a cappella|remix|mix|karaoke|re-?record\w*|taylor'?s version|acoustic|demo|instrumental|sped up|slowed|tribute|cover|made famous|originally|version|edit|unplugged|orchestra|dub|reprise|session|mono)\b/i;
 
 // Tribute acts and karaoke labels often carry the real artist's name.
 const NOT_THEM = /tribute|karaoke|cover band|made famous|in the style of|lullaby|piano version|ameritz|party tyme|8-?bit/i;
@@ -49,13 +50,14 @@ function pick(song, results) {
   return scored[0]?.s > -20 ? scored[0].r : null;
 }
 
-for (const s of wanted) { const old = have.get(key(s)); if (old) { old.y = s.y; if (s.party) old.party = 1; else delete old.party; } }
+function retag(old, { y, g, party }) { Object.assign(old, { y, g }); if (party) old.party = 1; else delete old.party; }
+for (const s of wanted) { const old = have.get(key(s)); if (old) retag(old, s); }
 await save();
 
 const missing = [];
 for (const [n, song] of wanted.entries()) {
   const old = have.get(key(song));
-  if (old) { old.y = song.y; if (song.party) old.party = 1; else delete old.party; continue; }
+  if (old) { retag(old, song); continue; }
   let hit = null, store = null;
   for (const [term, country] of [[`${song.a} ${song.t}`, 'US'], [song.t, 'US'], [`${song.a} ${song.t}`, 'GB'], [`${song.a} ${song.t}`, 'DE'], [song.t, 'GB'], [`${song.a} ${song.t}`, 'AU']]) {
     hit = pick(song, await search(term, country));
